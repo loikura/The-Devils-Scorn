@@ -3,11 +3,13 @@ extends RefCounted
 const Run = preload("res://core/run.gd")
 
 static func restore(record: Dictionary) -> Dictionary:
-	if record.get("version") != Run.REPLAY_VERSION or typeof(record.get("seed")) != TYPE_INT or typeof(record.get("actions")) != TYPE_ARRAY:
+	if record.get("version") not in [3, Run.REPLAY_VERSION] or typeof(record.get("seed")) != TYPE_INT or typeof(record.get("actions")) != TYPE_ARRAY:
 		return {"error": "Invalid replay header"}
 	var game = Run.new(record.seed)
 	for index in record.actions.size():
 		var id = record.actions[index]
+		if record.version == 3 and game.stage == Run.Stage.BATTLE and id == "begin":
+			return {"error": "此战斗回放使用旧版行动点和首领数值，请用 v0.9 读取。"}
 		if typeof(id) != TYPE_STRING or not game.choose(id):
 			return {"error": "Invalid action at index %d" % index}
 	return {"run": game}

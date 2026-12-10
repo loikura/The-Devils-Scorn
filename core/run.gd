@@ -1,6 +1,12 @@
 extends RefCounted
 ## One seeded run. The UI submits only actions returned by options().
-enum Stage { GATE, ALTAR, BOSS, SELECT_FIGHTER, SUCCESSION, END, TABLE }
+enum Stage { GATE, ALTAR, BOSS, SELECT_FIGHTER, SUCCESSION, END, TABLE, BATTLE, WAYPOINT }
+
+const Waypoint = preload("res://core/waypoint.gd")
+var waypoint: Waypoint
+
+const Battle = preload("res://core/battle.gd")
+var battle: Battle
 
 const Table = preload("res://core/wager_table.gd")
 var table: Table
@@ -15,7 +21,7 @@ const DEFINITIONS := {
 	Stage.ALTAR: Encounters.ALTAR,
 	Stage.BOSS: Encounters.BOSS,
 }
-const REPLAY_VERSION := 3
+const REPLAY_VERSION := 4
 # Interim tuning for the existing death/loot prototype until a damage rule is chosen.
 const ITEM_BREAK_PERCENT := 30
 
@@ -49,6 +55,9 @@ func _init(run_seed: int = 1) -> void:
 	initial_seed = run_seed
 	rng.seed = run_seed
 	members = ROSTER.duplicate(true)
+	for person in members.values():
+		person.max_hp = 28
+		person.hp = person.max_hp
 
 func meets_requirement(requirement: String) -> bool:
 	match requirement:
@@ -62,6 +71,8 @@ func meets_requirement(requirement: String) -> bool:
 
 func can_choose(action: String) -> bool:
 	match stage:
+		Stage.WAYPOINT: return waypoint.options().has(action)
+		Stage.BATTLE: return battle.options().has(action)
 		Stage.TABLE:
 			return table.can_choose(action)
 		Stage.SELECT_FIGHTER:
@@ -76,6 +87,10 @@ func can_choose(action: String) -> bool:
 	return meets_requirement(definition[action][1])
 
 func options() -> Dictionary:
+	if stage == Stage.WAYPOINT:
+		return waypoint.options()
+	if stage == Stage.BATTLE:
+		return battle.options()
 	if stage == Stage.TABLE:
 		return table.options()
 	var actions := {}
@@ -103,6 +118,19 @@ func has_skill(skill: String) -> bool:
 	return false
 
 func choose(action: String) -> bool:
+	if stage == Stage.WAYPOINT:
+		if not waypoint.choose(action, self): return false
+		history.append(action)
+		if waypoint.phase == Waypoint.Phase.DONE:
+			waypoint = null
+			stage = Stage.BOSS
+		return true
+	if stage == Stage.BATTLE:
+		if not battle.choose(action): return false
+		history.append(action)
+		if battle.phase == Battle.Phase.DONE:
+			settle_battle()
+		return true
 	if stage == Stage.TABLE:
 		if not table.choose(action):
 			return false
@@ -113,6 +141,16 @@ func choose(action: String) -> bool:
 	if not can_choose(action):
 		return false
 	history.append(action)
+	if action in ["paradise", "notary"]:
+		waypoint = Waypoint.new(action == "notary", rng, members[leader].items)
+		stage = Stage.WAYPOINT
+		return true
+	if action == "battle":
+		start_battle(false)
+		return true
+	if action == "steal_hook":
+		start_table(action, 3, leader)
+		return true
 	if action.begins_with("wager_") or action == "demon":
 		var difficulty := 2 if action == "demon" else int(action.trim_prefix("wager_"))
 		start_table(action, difficulty, leader)
@@ -121,6 +159,11 @@ func choose(action: String) -> bool:
 		Stage.GATE:
 			if action == "fight":
 				request_fighter("gate")
+			elif action == "rubble":
+				for person in members.values(): person.hp = maxi(1, person.hp - 4)
+				coins += 12
+				stage = Stage.ALTAR
+				events.append("碎石划伤了队员。你拾起 12 金币，绕过岗哨。")
 			else:
 				if action == "write":
 					members[leader].items.erase("纸")
@@ -180,6 +223,8 @@ func settle_wager() -> void:
 	elif table.won and wager_target == "demon":
 		give_gift(leader, Items.DIE)
 		members[leader].erase("fatal_pact")
+		if members[leader].has("burdens"):
+			members[leader].burdens.erase("致命赌约")
 		events.append("恶魔交出礼物，烧掉了你的赌约。")
 		stage = Stage.BOSS
 	elif wager_target == "duel":
@@ -190,26 +235,60 @@ func settle_wager() -> void:
 			finish("你赢下牌战，穿过终点。")
 		else:
 			stage = destination
+	elif wager_target == "steal_hook":
+		if not table.won:
+			pay_theft_penalty()
+		events.append("夺得钩爪，首领改用备用刀。" if table.won else "偷钩失手，首领持钩应战。")
+		start_battle(table.won)
 	else:
-		var person: Dictionary = members[leader]
 		if table.won:
 			members[leader].items.append(["岗哨印记", "精英印记", "首领印记"][table.goal - 1])
 			events.append("偷取印记成功。")
 		else:
-			var fine := Table.charge(25, table.penalty_percent)
-			var delta_stat := Table.charge(5, table.penalty_percent)
-			var paid := mini(coins, fine)
-			var fear_gain := mini(100 - int(person.fear), delta_stat)
-			var pride_loss := mini(int(person.pride), delta_stat)
-			coins -= paid
-			person.fear += fear_gain
-			person.pride -= pride_loss
-			events.append("实付罚金 %d，怯懦 +%d，傲慢 −%d。" % [paid, fear_gain, pride_loss])
+			pay_theft_penalty()
 		if wager_source == Stage.BOSS:
 			finish("偷得首领印记，通关。" if table.won else "偷窃失败，失去通关资格。")
 		else:
 			stage = Stage.ALTAR if wager_source == Stage.GATE else Stage.BOSS
 	table = null
+
+func pay_theft_penalty() -> void:
+	var person: Dictionary = members[leader]
+	var paid := mini(coins, Table.charge(25, table.penalty_percent))
+	var delta := Table.charge(5, table.penalty_percent)
+	var fear_gain := mini(100 - int(person.fear), delta)
+	var pride_loss := mini(int(person.pride), delta)
+	coins -= paid
+	person.fear += fear_gain
+	person.pride -= pride_loss
+	events.append("实付罚金 %d，怯懦 +%d，傲慢 −%d。" % [paid, fear_gain, pride_loss])
+
+func start_battle(has_hook: bool) -> void:
+	battle = Battle.new(members, leader, has_hook, rng)
+	stage = Stage.BATTLE
+
+func settle_battle() -> void:
+	var outcome := battle.result
+	var leader_fell := false
+	salvage.clear()
+	for id in battle.lines[0]:
+		members[id].hp = battle.units[id].hp
+		if battle.units[id].hp > 0: continue
+		collect_loot(id)
+		leader_fell = leader_fell or id == leader
+	battle = null
+	if outcome == "defeat":
+		salvage.clear()
+		finish("全队在首领战中阵亡。")
+		return
+	ending = "战胜守门首领，通关。" if outcome == "victory" else "队伍撤离了终点。"
+	if leader_fell:
+		resume_stage = Stage.END
+		stage = Stage.SUCCESSION
+	else:
+		members[leader].items.append_array(salvage)
+		salvage.clear()
+		finish(ending)
 
 var opponent := ""
 func request_fighter(target: String) -> void:
@@ -223,8 +302,20 @@ func start_duel(id: String) -> void:
 	events.append("%s入座，赌上通行权与性命。" % members[id].name)
 
 func lose_member(id: String, destination: int) -> void:
-	var person: Dictionary = members[id]
 	salvage.clear()
+	collect_loot(id)
+	if members.is_empty():
+		finish("全队阵亡。")
+	elif id == leader:
+		resume_stage = destination
+		stage = Stage.SUCCESSION
+	else:
+		members[leader].items.append_array(salvage)
+		salvage.clear()
+		stage = destination
+
+func collect_loot(id: String) -> void:
+	var person: Dictionary = members[id]
 	for item in person.items:
 		if item in Items.GIFTS:
 			events.append("%s随持有者消失。" % item)
@@ -235,15 +326,6 @@ func lose_member(id: String, destination: int) -> void:
 			events.append("%s损坏了。" % item)
 	members.erase(id)
 	events.append("%s阵亡。" % person.name)
-	if members.is_empty():
-		finish("全队阵亡。")
-	elif id == leader:
-		resume_stage = destination
-		stage = Stage.SUCCESSION
-	else:
-		members[leader].items.append_array(salvage)
-		salvage.clear()
-		stage = destination
 
 func finish(result: String) -> void:
 	ending = result

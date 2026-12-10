@@ -11,6 +11,13 @@ func verify() -> String:
 			return "rejected " + id
 	var record: Dictionary = run.replay_record()
 	var result := Replay.restore(record)
+	var older := record.duplicate(true)
+	older.version = 3
+	if not Replay.restore(older).has("run"):
+		return "legacy noncombat replay rejected"
+	older.actions = ["sign","leave","battle","line:scavenger,sheriff,thief","begin"]
+	if not Replay.restore(older).has("error"):
+		return "incompatible old battle silently replayed"
 	if not result.has("run"):
 		return "valid replay rejected"
 	var copy = result.run

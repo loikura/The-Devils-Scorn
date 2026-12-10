@@ -1,7 +1,7 @@
 extends MarginContainer
 
 const Run = preload("res://core/run.gd")
-const TITLES := ["无声岗哨", "恶魔的礼物", "终点的胆小鬼", "谁来出战？", "指定继任者", "旅程结算", "牌桌"]
+const TITLES := ["无声岗哨", "恶魔的礼物", "终点的胆小鬼", "谁来出战？", "指定继任者", "旅程结算", "牌桌", "守门首领战"]
 const Cards = preload("res://core/table_cards.gd")
 const DESCRIPTIONS := ["岗哨里一点声音也没有。守卫坚持要听你说明来意。", "恶魔把一枚六面相同的骰子和一只沙漏放上祭坛。", "胆小鬼握着门闩，眼睛一直瞟向逃生门。", "被选中的伙伴可以拒绝。所有伙伴都拒绝时，由主角上场。", "主角阵亡。选一位幸存者接过背包，继续带队。"]
 var game
@@ -52,7 +52,7 @@ func table_info() -> void:
 		stake = "契约生效，旅程结束"
 	elif game.wager_target == "duel":
 		stake = "%s阵亡" % game.members[game.challenger].name
-	elif game.wager_source == Run.Stage.BOSS:
+	elif game.wager_source == Run.Stage.BOSS and game.wager_target != "steal_hook":
 		stake += "，失去通关资格"
 	label_line("败局代价　" + stake)
 	var stock := PackedStringArray()
@@ -79,17 +79,22 @@ func draw_screen() -> void:
 	for node in box.get_children():
 		box.remove_child(node)
 		node.queue_free()
-	label_line(TITLES[game.stage], 30)
+	label_line(game.waypoint.title if game.stage == Run.Stage.WAYPOINT else TITLES[game.stage], 30)
 	var roster := PackedStringArray()
 	for id in game.members:
 		var person: Dictionary = game.members[id]
-		roster.append("%s%s（傲慢 %d、怯懦 %d%%）" % ["★" if id == game.leader else "", person.name, person.pride, person.fear])
+		var hp: int = game.battle.units[id].hp if game.battle != null and game.battle.units.has(id) else person.hp
+		roster.append("%s%s（生命 %d/%d、傲慢 %d、怯懦 %d%%）" % ["★" if id == game.leader else "", person.name, hp, person.max_hp, person.pride, person.fear])
 	label_line("队伍　" + "　".join(roster))
 	if game.members.has(game.leader):
 		label_line("主角背包　" + "、".join(game.members[game.leader].items))
 	if game.fatal_wager and (game.stage != Run.Stage.TABLE or game.wager_is_fatal()):
 		label_line("生效契约　赌局最终判负，旅程结束。")
-	if game.stage == Run.Stage.TABLE:
+	if game.stage == Run.Stage.WAYPOINT:
+		label_line(game.waypoint.description())
+	elif game.stage == Run.Stage.BATTLE:
+		label_line(game.battle.summary())
+	elif game.stage == Run.Stage.TABLE:
 		table_info()
 	elif game.stage == Run.Stage.END:
 		label_line(game.ending, 23)

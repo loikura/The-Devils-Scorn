@@ -46,6 +46,18 @@ func verify() -> void:
 			press_action(journey, "back_0")
 			press_action(journey, "flip")
 			expect(not journey.game.options().has("glass"), "Hourglass must be spent in the playable UI")
+	journey.new_run()
+	for action in ["sign","leave","battle","line:scavenger,sheriff,thief","equip:scavenger:bell","begin","basic:all"]:
+		if not press_action(journey, action): break
+	expect(journey.game.battle != null and journey.game.battle.ap == 2, "Front-row bell attack spends one of three AP")
+	journey.new_run()
+	for action in ["sign","paradise","inspect","consent","pick_0"]:
+		if not press_action(journey, action): break
+	expect(journey.game.stage == journey.Run.Stage.BOSS, "Paradise choice reaches the boss")
+	journey.new_run()
+	for action in ["sign","notary","decline"]:
+		if not press_action(journey, action): break
+	expect(journey.game.stage == journey.Run.Stage.BOSS, "Notary refusal reaches the boss")
 	journey.game.finish("测试结算")
 	journey.draw_screen()
 	var back: Button
