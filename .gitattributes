@@ -1,0 +1,2 @@
+# Keep Windows launchers runnable from checkouts, raw downloads and source ZIPs.
+*.cmd -text whitespace=trailing-space,space-before-tab,cr-at-eol

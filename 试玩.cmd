@@ -9,7 +9,7 @@ if not errorlevel 1 (
   godot.exe --path "%~dp0."
   exit /b
 )
-echo 请在 Godot 项目管理器中导入本目录的 project.godot，按 F6 或 F5 运行主场景。
+echo 请在 Godot 项目管理器中导入本目录的 project.godot，按 F5 运行游戏。
 pause
 exit /b 1
 :launch
