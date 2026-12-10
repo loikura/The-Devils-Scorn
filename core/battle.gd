@@ -20,6 +20,20 @@ const LOADOUTS := {
 const STONE := ["全力石击", 2, "any", 0] # Uses equipped weapon damage.
 const OLD_STONE := ["投石", 1, "any", 1]
 const STONE_MISFIRE_PERCENT := 25
+const RULES_VERSION := 6
+# Stable action slots are recorded in replays; each current tactic has its own rule.
+const TACTICS := {
+	"sheriff": ["summon", "disarm", "warrant"],
+	"thief": ["steal_guard", "sidestep", "frame"],
+}
+const TACTIC_INFO := {
+	"summon": ["传唤令", 1, "拉到敌方最前排"],
+	"disarm": ["当庭缴械", 2, "目标下次行动先花 2 点取回武器"],
+	"warrant": ["悬赏通缉", 2, "其他队友首次打掉其生命时，按队友武器威力追击"],
+	"steal_guard": ["顺手牵羊", 2, "偷走目标现有的全部护盾"],
+	"sidestep": ["借位脱身", 1, "与相邻队友交换站位"],
+	"frame": ["栽赃", 3, "目标下次单体普攻误中它前方最近的同伴"],
+}
 # name, cost, target, flat damage (where applicable).
 const MOVES := {
 	"scavenger": [STONE,["砸阵",3,"front",9],["横扫",5,"all",6]],
@@ -43,7 +57,8 @@ var ap := 0
 var round_no := 0
 var result := ""
 var journal: Array[String] = []
-var legacy_stone := false
+var rules_version := RULES_VERSION
+var wanted := ""
 
 func _init(party: Dictionary, core: String, has_hook: bool, random: RandomNumberGenerator) -> void:
 	roster = party
@@ -163,9 +178,13 @@ func _next_actor() -> void:
 		if unit.toxin > 0:
 			unit.hp = maxi(0, int(unit.hp) - int(unit.toxin))
 			unit.toxin = 0
+			if unit.hp == 0 and turn == wanted: wanted = ""
 			if _finished(): return
 			if unit.hp == 0: continue
 		ap = unit.max_ap
+		if unit.erase("disarmed"):
+			ap = maxi(0, ap - 2)
+			journal.append("%s花 2 点行动取回了武器。" % unit.name)
 		if round_no == 1 and unit.side == 0 and "怠惰" in roster[turn].get("burdens", []):
 			ap -= 1
 		if unit.side == 0: return
@@ -207,23 +226,26 @@ func _enemy_turn() -> void:
 		_finished()
 
 func _skill(index: int) -> Array:
-	if legacy_stone and turn == "scavenger" and index == 0:
+	if rules_version < 5 and turn == "scavenger" and index == 0:
 		return OLD_STONE
 	return MOVES[turn][index]
 
-func _ally_ahead() -> String:
+func _ally_ahead(actor := "") -> String:
+	if actor.is_empty(): actor = turn
 	var nearest := ""
-	for id in lines[units[turn].side]:
-		if id == turn:
+	for id in lines[units[actor].side]:
+		if id == actor:
 			break
 		if units[id].hp > 0:
 			nearest = id
 	return nearest
 
-func _stone_damage(rear: bool) -> int:
+func _weapon_power() -> int:
 	var user: Dictionary = units[turn]
-	var power: int = WEAPONS[user.weapon][-1] + user.attack_bonus
-	return power * 3 if rear else power
+	return int(WEAPONS[user.weapon][-1]) + int(user.get("attack_bonus", 0))
+
+func _stone_damage(rear: bool) -> int:
+	return _weapon_power() * (3 if rear else 1)
 
 func _hit(target: String, damage: int) -> void:
 	var victim: Dictionary = units[target]
@@ -234,11 +256,22 @@ func _hit(target: String, damage: int) -> void:
 			return
 		damage = floori(damage * 0.5)
 		journal.append("误中%s，友伤减半至 %d。" % [victim.name, damage])
+	var lost := _apply_damage(victim, damage)
+	if target == wanted:
+		if victim.hp == 0:
+			wanted = ""
+		elif lost > 0 and attacker.side == 0 and turn != "sheriff":
+			wanted = ""
+			journal.append("%s领赏追击。" % attacker.name)
+			_apply_damage(victim, _weapon_power())
+
+func _apply_damage(victim: Dictionary, damage: int) -> int:
 	var absorbed := mini(victim.guard, damage)
 	victim.guard -= absorbed
 	var lost := mini(victim.hp, damage - absorbed)
 	victim.hp -= lost
-	journal.append("%s → %s　−%d 生命" % [attacker.name, victim.name, lost])
+	journal.append("%s → %s　−%d 生命" % [units[turn].name, victim.name, lost])
+	return lost
 
 func _attack(move: String, target: String) -> void:
 	var user: Dictionary = units[turn]
@@ -250,7 +283,7 @@ func _attack(move: String, target: String) -> void:
 	if user.side == 0:
 		damage += int(user.attack_bonus)
 	ap -= 1 if basic else int(spec[1])
-	if move == "skill0" and turn == "scavenger" and not legacy_stone:
+	if move == "skill0" and turn == "scavenger" and rules_version >= 5:
 		var blocker := _ally_ahead()
 		var power := _stone_damage(target == living(1).back())
 		if blocker != "" and rng.randi_range(0, 99) < STONE_MISFIRE_PERCENT:
@@ -258,6 +291,11 @@ func _attack(move: String, target: String) -> void:
 		_hit(target, power)
 		return
 	if basic:
+		if reach != "all" and user.erase("framed"):
+			var intercept := _ally_ahead(turn)
+			if not intercept.is_empty():
+				target = intercept
+				journal.append("%s中了栽赃，转而攻击%s。" % [user.name, units[target].name])
 		if weapon == "gun": user.ammo -= 1
 		if weapon == "sword" and user.hits > 0: damage += 1
 		if turn == "boss" and stolen: damage -= 2
@@ -269,6 +307,54 @@ func _attack(move: String, target: String) -> void:
 		_hit(victim, damage)
 		if basic and weapon == "poison": enemy.toxin = mini(6, int(enemy.toxin) + 2)
 
+func _tactic_options(out: Dictionary) -> void:
+	var enemies := living(1)
+	var allies := living(0)
+	for i in TACTICS[turn].size():
+		var tactic: String = TACTICS[turn][i]
+		var info: Array = TACTIC_INFO[tactic]
+		if ap < info[1]: continue
+		var choices := allies if tactic == "sidestep" else enemies
+		for target in choices:
+			var unit: Dictionary = units[target]
+			match tactic:
+				"summon":
+					if target == enemies.front(): continue
+				"disarm":
+					if unit.has("disarmed"): continue
+				"warrant":
+					if target == wanted: continue
+				"steal_guard":
+					if unit.guard <= 0: continue
+				"sidestep":
+					if absi(allies.find(turn) - allies.find(target)) != 1: continue
+				"frame":
+					if target == enemies.front() or unit.has("framed") or WEAPONS[unit.weapon][1] == "all": continue
+			var hint: String = "取走 %d 盾" % unit.guard if tactic == "steal_guard" else info[2]
+			out["skill%d:%s" % [i, target]] = "%s · %s（%d 点，%s）" % [info[0], unit.name, info[1], hint]
+
+func _use_tactic(index: int, target: String) -> void:
+	var tactic: String = TACTICS[turn][index]
+	var info: Array = TACTIC_INFO[tactic]
+	var victim: Dictionary = units[target]
+	ap -= int(info[1])
+	match tactic:
+		"summon":
+			lines[1].erase(target)
+			lines[1].push_front(target)
+		"disarm": victim["disarmed"] = true
+		"warrant": wanted = target
+		"steal_guard":
+			units[turn].guard += victim.guard
+			victim.guard = 0
+		"sidestep":
+			var mine: int = lines[0].find(turn)
+			var other: int = lines[0].find(target)
+			lines[0][mine] = target
+			lines[0][other] = turn
+		"frame": victim["framed"] = true
+	journal.append("%s对%s使用了%s。" % [units[turn].name, victim.name, info[0]])
+
 func _attack_options(out: Dictionary, key: String, name_: String, cost: int, reach: String) -> void:
 	if cost > ap: return
 	var allowed := targets(turn, reach)
@@ -277,6 +363,25 @@ func _attack_options(out: Dictionary, key: String, name_: String, cost: int, rea
 	else:
 		for id in allowed:
 			out[key + ":" + id] = "%s · %s（%d 点）" % [name_, units[id].name, cost]
+
+func _skill_options(out: Dictionary) -> void:
+	if rules_version >= 6 and TACTICS.has(turn):
+		_tactic_options(out)
+		return
+	for i in MOVES[turn].size():
+		var spec := _skill(i)
+		if turn == "scavenger" and i == 0 and rules_version >= 5:
+			if ap >= int(STONE[1]):
+				var blocker := _ally_ahead()
+				var risk := "投路畅通" if blocker == "" else "%d%% 误中%s" % [STONE_MISFIRE_PERCENT, units[blocker].name]
+				if blocker != "" and roster[blocker].get("envy_pact", false):
+					risk += "（嫉妒免伤）"
+				var enemies := living(1)
+				for target in enemies:
+					var bonus := "，末位×3" if target == enemies.back() else ""
+					out["skill0:" + target] = "%s · %s（%d 点，伤害 %d%s，%s）" % [STONE[0], units[target].name, STONE[1], _stone_damage(target == enemies.back()), bonus, risk]
+			continue
+		_attack_options(out, "skill%d" % i, spec[0], spec[1], spec[2])
 
 func options() -> Dictionary:
 	var out := {}
@@ -300,20 +405,7 @@ func options() -> Dictionary:
 	if weapon != "gun" or user.ammo > 0:
 		_attack_options(out, "basic", WEAPONS[weapon][0] + "普攻", 1, WEAPONS[weapon][1])
 	if weapon == "gun" and user.ammo < 2: out["reload"] = "装填至两发（1 点）"
-	for i in MOVES[turn].size():
-		var spec := _skill(i)
-		if turn == "scavenger" and i == 0 and not legacy_stone:
-			if ap >= int(STONE[1]):
-				var blocker := _ally_ahead()
-				var risk := "投路畅通" if blocker == "" else "%d%% 误中%s" % [STONE_MISFIRE_PERCENT, units[blocker].name]
-				if blocker != "" and roster[blocker].get("envy_pact", false):
-					risk += "（嫉妒免伤）"
-				var enemies := living(1)
-				for target in enemies:
-					var bonus := "，末位×3" if target == enemies.back() else ""
-					out["skill0:" + target] = "%s · %s（%d 点，伤害 %d%s，%s）" % [STONE[0], units[target].name, STONE[1], _stone_damage(target == enemies.back()), bonus, risk]
-			continue
-		_attack_options(out, "skill%d" % i, spec[0], spec[1], spec[2])
+	_skill_options(out)
 	out["defend"] = "防御（1 点，获得 %d 护盾）" % (3 + user.guard_bonus)
 	if user.supplies > 0 and user.hp < user.max_hp: out["heal"] = "使用止血包（1 点，回复 %d）" % (6 + user.heal_bonus)
 	out["end_turn"] = "收手（剩 %d 点）" % ap
@@ -359,7 +451,11 @@ func choose(action: String) -> bool:
 				result = "escape"
 				phase = Phase.DONE
 			journal.append("撤离成功。" if phase == Phase.DONE else "撤离失败。")
-		_: _attack(args[0], args[1])
+		_:
+			if rules_version >= 6 and TACTICS.has(turn) and args[0].begins_with("skill"):
+				_use_tactic(int(args[0].right(1)), args[1])
+			else:
+				_attack(args[0], args[1])
 	if phase == Phase.ACTIVE and not _finished() and ap == 0:
 		_next_actor()
 	return true
@@ -377,7 +473,11 @@ func summary() -> String:
 		var tokens := []
 		for id in living(side):
 			var u: Dictionary = units[id]
-			tokens.append("%s %d/%d 血 · %d 盾" % [u.name,u.hp,u.max_hp,u.guard])
+			var status := ""
+			if u.has("disarmed"): status += "［缴械］"
+			if u.has("framed"): status += "［栽赃］"
+			if wanted == id: status += "［通缉］"
+			tokens.append("%s %d/%d 血 · %d 盾%s" % [u.name,u.hp,u.max_hp,u.guard,status])
 		rows.append(("我方　" if side == 0 else "敌方　") + " → ".join(tokens))
 	rows.append_array(journal.slice(maxi(0, journal.size()-3)))
 	return "\n".join(rows)

@@ -21,7 +21,7 @@ const DEFINITIONS := {
 	Stage.ALTAR: Encounters.ALTAR,
 	Stage.BOSS: Encounters.BOSS,
 }
-const REPLAY_VERSION := 5
+const REPLAY_VERSION := Battle.RULES_VERSION
 # Interim tuning for the existing death/loot prototype until a damage rule is chosen.
 const ITEM_BREAK_PERCENT := 30
 
@@ -279,7 +279,7 @@ func pay_theft_penalty() -> void:
 
 func start_battle(has_hook: bool) -> void:
 	battle = Battle.new(members, leader, has_hook, rng)
-	battle.legacy_stone = rules_version < 5
+	battle.rules_version = rules_version
 	stage = Stage.BATTLE
 
 func settle_battle() -> void:

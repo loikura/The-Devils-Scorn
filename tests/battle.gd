@@ -164,6 +164,84 @@ func stone_skill() -> void:
 	var restored := Replay.restore(old)
 	expect(restored.has("run") and restored.run.battle.ap == 2 and restored.run.battle.units.boss.guard == 5, "old replay keeps the one-point stone")
 
+func sheriff_and_thief() -> void:
+	var g = setup()
+	g.choose("begin")
+	g.choose("end_turn")
+	var b: Battle = g.battle
+	var queued := b.queue.duplicate()
+	expect(not g.choose("skill0:guard") and g.choose("skill0:boss"), "summon only a non-front enemy")
+	expect(b.living(1) == ["boss","guard","archer"] and b.targets("scavenger","front") == ["boss"] and b.queue == queued, "summon changes range, not pending turns")
+	expect(g.choose("skill1:boss") and not g.choose("skill1:boss"), "one disarm until enemy retrieves weapon")
+	g.choose("end_turn")
+	queued = b.queue.duplicate()
+	expect(not g.choose("skill1:scavenger") and g.choose("skill1:sheriff"), "only adjacent living ally can swap")
+	expect(b.living(0) == ["scavenger","thief","sheriff"] and b.targets("thief","mirror") == ["guard"] and b.queue == queued, "swap reassigns range without extra turns")
+	expect(b.units.thief.max_ap == 5 and b.units.sheriff.max_ap == 4, "acting budget remains with person")
+	g.choose("end_turn")
+	expect(b.queue.front() == "boss" and not b.units.boss.has("disarmed"), "next round follows new enemy formation")
+	var old = Replay.restore({"version":5,"seed":1,"actions":["sign","leave","battle",LINE,"begin","end_turn","skill0:archer"]})
+	expect(old.has("run") and old.run.battle.units.archer.hp == 13 and old.run.battle.living(1).front() == "guard", "v5 sheriff still uses damaging callout")
+
+	g = setup()
+	g.choose("begin")
+	g.choose("end_turn")
+	b = g.battle
+	expect(g.choose("skill2:boss") and not g.choose("skill2:boss"), "one active warrant per target")
+	expect(g.choose("skill1:boss") and b.turn == "thief", "mark and disarm within the middle slot budget")
+	expect(g.choose("skill0:boss") and b.units.thief.guard == 6 and b.units.boss.guard == 0 and not g.choose("skill0:boss"), "steal actual shield once")
+	var hp: int = b.units.boss.hp
+	expect(g.choose("basic:boss") and b.units.boss.hp == hp - 8 and b.wanted.is_empty(), "dagger deals weapon damage and earns exactly one pursuit")
+	g.choose("basic:boss")
+	expect(b.units.boss.hp == hp - 12, "spent warrant cannot pay twice")
+	var ally_hp: int = b.units.thief.hp
+	g.choose("end_turn")
+	expect(b.units.thief.hp == ally_hp - 3 and b.units.thief.guard == 0, "disarmed boss spends two AP before striking stolen shield")
+	var replay := Replay.restore(g.replay_record())
+	expect(replay.has("run") and replay.run.battle.units == b.units and replay.run.battle.lines == b.lines and replay.run.battle.queue == b.queue, "tactics replay end to end")
+
+	g = setup()
+	g.choose("begin")
+	g.choose("end_turn")
+	b = g.battle
+	g.choose("skill2:boss")
+	g.choose("basic:boss")
+	expect(b.wanted == "boss", "sheriff cannot earn own bounty")
+	g.choose("end_turn")
+	b.units.boss.guard = 12
+	g.choose("basic:boss")
+	expect(b.wanted == "boss" and b.units.boss.guard == 8, "shield-only hit leaves warrant active")
+	var archer_hp: int = b.units.archer.hp
+	ally_hp = b.units.thief.hp
+	expect(not g.choose("skill2:guard") and g.choose("skill2:boss"), "frame needs someone ahead")
+	g.choose("end_turn")
+	expect(b.units.archer.hp == archer_hp - 1 and b.units.thief.hp == ally_hp - 12 and not b.units.boss.has("framed"), "first hook hits nearest ally for half, remaining four hit player")
+
+	g = setup()
+	g.choose("begin")
+	g.choose("end_turn")
+	g.choose("skill1:boss")
+	g.choose("end_turn")
+	b = g.battle
+	b.units.archer.hp = 1
+	g.choose("skill2:boss")
+	ally_hp = b.units.thief.hp
+	g.choose("end_turn")
+	expect(b.units.archer.hp == 0 and b.units.thief.hp == ally_hp - 6, "disarm plus frame leaves only two attacks aimed at thief")
+	expect(b.units.boss.guard == 0, "fallen lantern cannot renew protection")
+
+	g = setup()
+	g.choose("begin")
+	g.choose("end_turn")
+	g.choose("end_turn")
+	b = g.battle
+	g.choose("skill2:boss")
+	b.units.archer.hp = 0
+	b.units.guard.hp = 0
+	ally_hp = b.units.thief.hp
+	g.choose("end_turn")
+	expect(b.units.thief.hp == ally_hp - 15 and not b.units.boss.has("framed"), "frame expires if no living ally is ahead")
+
 func simulate(focus_boss: bool) -> void:
 	var wins := 0
 	var opener_kills := 0
@@ -222,6 +300,7 @@ func _initialize() -> void:
 	expect(encounter.units.boss.guard == 0 and encounter.units.boss.max_ap == 5, "dead lantern cannot refresh, AP stays with opening slot")
 	formations_and_turns()
 	stone_skill()
+	sheriff_and_thief()
 	equipment_and_ranges()
 	bridges()
 	simulate(false)
