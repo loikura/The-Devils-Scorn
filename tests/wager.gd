@@ -10,6 +10,12 @@ func table_for(target: int, fixed: bool = false) -> Table:
 	rng.seed = 406
 	return Table.new(rng,target,{}, {}, fixed)
 
+func neutral_draft(t: Table) -> void:
+	t.choose("take_0")
+	for seat in 2:
+		t.trays[seat][t.choices[seat]] = "通用样品丙"
+	t.choose("cards")
+
 func verify() -> String:
 	# The same two printed ranks must settle by suit, whichever seat has the higher suit.
 	var kings := ["♣K", "♦K", "♥K", "♠K"]
@@ -23,23 +29,20 @@ func verify() -> String:
 					pair.reverse()
 				var duel := table_for(1)
 				duel.hands = [[pair[0]], [pair[1]]]
-				duel.choose("take_0")
-				duel.choose("cards")
+				neutral_draft(duel)
 				duel.choose("play_%d" % pair[0])
 				if not duel.choose("compare") or duel.won != player_has_higher or duel.scores.max() != 1:
 					return "same-rank suit order"
 	for target in [1,2,3]:
 		var g := table_for(target)
-		var seen := {}
 		for h in g.hands:
 			if h.size() != [6,12,20][target-1]:
 				return "hand size"
 			for c in h:
-				if seen.has(c): return "duplicate physical card"
-				seen[c] = true
+				if c < 0 or c >= Cards.COUNT: return "invalid card face"
 		# A legal maximal schedule: all passes separated, then split all points until match point.
 		for i in 4*target-1:
-			if not g.choose("take_0") or not g.choose("cards"): return "draft stopped early"
+			neutral_draft(g)
 			if not g.choose("play_%d" % g.hands[0][0]): return "could not play"
 			g.npc_pass = i >= target and i < 2*target
 			if i >= 2*target:
@@ -77,7 +80,11 @@ func verify() -> String:
 	retry.scores = [1,3]
 	retry.round_no = 7
 	if not retry.choose("die") or retry.round_no!=1 or retry.scores!=[0,0] or retry.passes!=[3,3] or retry.hands[0].size()!=20: return "whole match retry"
-	retry._loss()
+	retry.hands = [[0], [53]]
+	retry.scores = [0,2]
+	neutral_draft(retry)
+	retry.choose("play_0")
+	retry.choose("compare")
 	if retry.phase!=Table.Phase.DONE or retry.choose("die"): return "second retry"
 	var run = Run.new(5)
 	run.choose("wager_1")
@@ -105,7 +112,7 @@ func verify() -> String:
 func _initialize() -> void:
 	var error := verify()
 	if error.is_empty():
-		print("PASS: 3/7/11 limits, 54-card identity, selection secrecy, observability, rolls and signed penalties")
+		print("PASS: 3/7/11 counted rounds, suit order, selection secrecy, observability, rolls and signed penalties")
 	else:
 		push_error(error)
 	quit(0 if error.is_empty() else 1)

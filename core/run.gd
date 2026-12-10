@@ -1,6 +1,6 @@
 extends RefCounted
 ## One seeded run. The UI submits only actions returned by options().
-enum Stage { GATE, ALTAR, BOSS, SELECT_FIGHTER, DUEL, SUCCESSION, END, TABLE }
+enum Stage { GATE, ALTAR, BOSS, SELECT_FIGHTER, SUCCESSION, END, TABLE }
 
 const Table = preload("res://core/wager_table.gd")
 var table: Table
@@ -8,14 +8,14 @@ var wager_source: int
 var wager_target := ""
 var coins := 100
 
-const Deck = preload("res://core/deck.gd")
+const Items = preload("res://core/table_items.gd")
 const Encounters = preload("res://core/encounters.gd")
 const DEFINITIONS := {
 	Stage.GATE: Encounters.GATE,
 	Stage.ALTAR: Encounters.ALTAR,
 	Stage.BOSS: Encounters.BOSS,
 }
-const REPLAY_VERSION := 2
+const REPLAY_VERSION := 3
 # Interim tuning for the existing death/loot prototype until a damage rule is chosen.
 const ITEM_BREAK_PERCENT := 30
 
@@ -27,16 +27,14 @@ const ROSTER := {
 var members: Dictionary
 var leader := "scavenger"
 var stage := Stage.GATE
-var dice_gift := false
-var fatal_wager := false
+var dice_gift: bool:
+	get: return members.has(leader) and Items.DIE in members[leader].items
+var fatal_wager: bool:
+	get: return members.has(leader) and members[leader].get("fatal_pact", false)
 var challenger := ""
 var refused: Array = []
 var salvage: Array = []
 var resume_stage := Stage.ALTAR
-var deck := Deck.new()
-var own_card := 0
-var enemy_card := 0
-var redraw := true
 var events: Array[String] = []
 var ending := ""
 var rng := RandomNumberGenerator.new()
@@ -70,8 +68,6 @@ func can_choose(action: String) -> bool:
 			return members.has(action) and (action == leader or not refused.has(action))
 		Stage.SUCCESSION:
 			return members.has(action)
-		Stage.DUEL:
-			return action == "reveal" or (action == "redraw" and redraw)
 		Stage.END:
 			return false
 	var definition: Dictionary = DEFINITIONS[stage]
@@ -95,10 +91,6 @@ func options() -> Dictionary:
 			for id in members:
 				if id != leader and not refused.has(id):
 					actions[id] = "请%s出战（%s%% 可能拒绝）" % [members[id].name, members[id].fear]
-		Stage.DUEL:
-			actions["reveal"] = "亮牌比大小"
-			if redraw:
-				actions["redraw"] = "弃掉手牌，重抽一次"
 		Stage.SUCCESSION:
 			for id in members:
 				actions[id] = "指定%s接任" % members[id].name
@@ -122,12 +114,8 @@ func choose(action: String) -> bool:
 		return false
 	history.append(action)
 	if action.begins_with("wager_") or action == "demon":
-		wager_target = action
-		wager_source = stage
 		var difficulty := 2 if action == "demon" else int(action.trim_prefix("wager_"))
-		var rival := {"luck": 50, "fraud": difficulty * 20, "hidden_tray": difficulty == 3}
-		table = Table.new(rng, difficulty, members[leader], rival, dice_gift)
-		stage = Stage.TABLE
+		start_table(action, difficulty, leader)
 		return true
 	match stage:
 		Stage.GATE:
@@ -144,9 +132,13 @@ func choose(action: String) -> bool:
 				"scorn": finish("胆小鬼听完第一句就跑了。你靠讥讽通关。")
 				"roll": finish("骰子停在六点。胆小鬼认输了。")
 				"sign_pact":
-					fatal_wager = true
-					dice_gift = true
+					members[leader]["fatal_pact"] = true
+					give_gift(leader, Items.DIE)
 					events.append("你签下了赌输即死的条款，拿到恒六骰子。")
+					stage = Stage.BOSS
+				"take_glass":
+					give_gift(leader, Items.GLASS)
+					events.append("沙漏与你绑定。上桌时获得一次翻转机会。")
 					stage = Stage.BOSS
 				"leave": stage = Stage.BOSS
 		Stage.SELECT_FIGHTER:
@@ -157,12 +149,6 @@ func choose(action: String) -> bool:
 					start_duel(leader)
 			else:
 				start_duel(action)
-		Stage.DUEL:
-			if action == "redraw":
-				own_card = deck.draw()
-				redraw = false
-			else:
-				resolve_hand()
 		Stage.SUCCESSION:
 			leader = action
 			members[leader].items.append_array(salvage)
@@ -171,16 +157,39 @@ func choose(action: String) -> bool:
 			stage = resume_stage
 	return true
 
+func give_gift(id: String, item: String) -> void:
+	if item in Items.GIFTS and not members[id].items.has(item):
+		members[id].items.append(item)
+
+func start_table(target: String, difficulty: int, actor: String) -> void:
+	wager_source = stage
+	wager_target = target
+	var rival := {"luck": 50, "fraud": difficulty * 20, "hidden_tray": difficulty == 3}
+	table = Table.new(rng, difficulty, members[actor], rival)
+	stage = Stage.TABLE
+
+func wager_is_fatal() -> bool:
+	var actor := challenger if wager_target == "duel" else leader
+	return members.has(actor) and members[actor].get("fatal_pact", false)
+
 func settle_wager() -> void:
 	if not table.note.is_empty():
 		events.append(table.note)
-	if not table.won and (wager_target == "demon" or fatal_wager):
+	if not table.won and (wager_target == "demon" or wager_is_fatal()):
 		finish("恶魔收走全队灵魂。" if wager_target == "demon" else "赌局落败，契约生效。")
 	elif table.won and wager_target == "demon":
-		dice_gift = true
-		fatal_wager = false
+		give_gift(leader, Items.DIE)
+		members[leader].erase("fatal_pact")
 		events.append("恶魔交出礼物，烧掉了你的赌约。")
 		stage = Stage.BOSS
+	elif wager_target == "duel":
+		var destination := Stage.ALTAR if opponent == "gate" else Stage.BOSS
+		if not table.won:
+			lose_member(challenger, destination)
+		elif opponent == "boss":
+			finish("你赢下牌战，穿过终点。")
+		else:
+			stage = destination
 	else:
 		var person: Dictionary = members[leader]
 		if table.won:
@@ -210,40 +219,16 @@ func request_fighter(target: String) -> void:
 
 func start_duel(id: String) -> void:
 	challenger = id
-	deck.shuffle(rng)
-	own_card = deck.draw()
-	enemy_card = deck.draw()
-	redraw = true
-	stage = Stage.DUEL
-	events.append("%s入座。对方扣下一张牌。" % members[id].name)
-
-func resolve_hand() -> void:
-	events.append("亮牌：%d 对 %d。" % [own_card, enemy_card])
-	if own_card == enemy_card:
-		# Keep a spare card for the optional redraw after a tie.
-		if deck.remaining() < 3:
-			var had_redraw := redraw
-			start_duel(challenger)
-			redraw = had_redraw
-		else:
-			own_card = deck.draw()
-			enemy_card = deck.draw()
-		events.append("平手，双方重发。")
-		return
-	if own_card > enemy_card:
-		match opponent:
-			"boss": finish("你赢下牌战，穿过终点。")
-			"gate": stage = Stage.ALTAR
-	elif fatal_wager:
-		finish("赌局落败，恶魔按契约终止了这次旅程。")
-	else:
-		var destination := Stage.ALTAR if opponent == "gate" else Stage.BOSS
-		lose_member(challenger, destination)
+	start_table("duel", 3 if opponent == "boss" else 1, id)
+	events.append("%s入座，赌上通行权与性命。" % members[id].name)
 
 func lose_member(id: String, destination: int) -> void:
 	var person: Dictionary = members[id]
 	salvage.clear()
 	for item in person.items:
+		if item in Items.GIFTS:
+			events.append("%s随持有者消失。" % item)
+			continue
 		if rng.randi_range(0, 99) >= ITEM_BREAK_PERCENT:
 			salvage.append(item)
 		else:

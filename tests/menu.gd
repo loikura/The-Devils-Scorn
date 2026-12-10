@@ -29,14 +29,23 @@ func verify() -> void:
 	await scene_changed
 	var journey = current_scene
 	expect(journey.game.stage == journey.Run.Stage.GATE, "Expected a fresh run at the gate")
+	journey.game = journey.Run.new(42)
+	journey.draw_screen()
 	if press_action(journey, "wager_1") and press_action(journey, "take_0") and press_action(journey, "cards"):
 		var table = journey.game.table
-		var first_card: int = table.visible().hand[0]
+		var first_card: int = table.playable(0)[0]
 		if press_action(journey, "play_%d" % first_card) and press_action(journey, "skip"):
 			var view: Dictionary = table.visible()
 			expect(view.round == 2 and view.scores == [0, 0], "Skip must advance the table without a point")
 			expect(view.passes[0] == 0 and view.hand.size() == 5, "A skip spends one pass and one card")
 			expect(journey.game.options().has("take_0"), "Round two must offer items again")
+	journey.new_run()
+	if press_action(journey, "sign") and press_action(journey, "take_glass") and press_action(journey, "wager_3"):
+		if press_action(journey, "take_0") and press_action(journey, "cards") and press_action(journey, "glass"):
+			press_action(journey, "own_0")
+			press_action(journey, "back_0")
+			press_action(journey, "flip")
+			expect(not journey.game.options().has("glass"), "Hourglass must be spent in the playable UI")
 	journey.game.finish("测试结算")
 	journey.draw_screen()
 	var back: Button

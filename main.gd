@@ -1,9 +1,9 @@
 extends MarginContainer
 
 const Run = preload("res://core/run.gd")
-const TITLES := ["无声岗哨", "恶魔的礼物", "终点的胆小鬼", "谁来出战？", "牌桌", "指定继任者", "旅程结算", "对局"]
+const TITLES := ["无声岗哨", "恶魔的礼物", "终点的胆小鬼", "谁来出战？", "指定继任者", "旅程结算", "牌桌"]
 const Cards = preload("res://core/table_cards.gd")
-const DESCRIPTIONS := ["岗哨里一点声音也没有。守卫坚持要听你说明来意。", "恶魔推来一枚骰子，六面都刻着同一个数字。", "胆小鬼握着门闩，眼睛一直瞟向逃生门。", "被选中的伙伴可以拒绝。所有伙伴都拒绝时，由主角上场。", "", "主角阵亡。选一位幸存者接过背包，继续带队。", ""]
+const DESCRIPTIONS := ["岗哨里一点声音也没有。守卫坚持要听你说明来意。", "恶魔把一枚六面相同的骰子和一只沙漏放上祭坛。", "胆小鬼握着门闩，眼睛一直瞟向逃生门。", "被选中的伙伴可以拒绝。所有伙伴都拒绝时，由主角上场。", "主角阵亡。选一位幸存者接过背包，继续带队。"]
 var game
 var box := VBoxContainer.new()
 var run_seed := 0
@@ -31,6 +31,8 @@ func label_line(words: String, size: int = 17) -> void:
 func button_line(words: String, handler: Callable, parent: Control = box) -> void:
 	var button := Button.new()
 	button.text = words
+	if words.begins_with("选取 "):
+		button.tooltip_text = game.Items.HELP.get(words.trim_prefix("选取 "), "试玩样品，无主动效果。")
 	button.pressed.connect(handler)
 	parent.add_child(button)
 
@@ -38,10 +40,18 @@ func table_info() -> void:
 	var view: Dictionary = game.table.visible()
 	label_line("第 %d / %d 轮　抢 %d 胜　比分 %d : %d　剩余跳过 %d : %d" % [view.round, view.limit, view.goal, view.scores[0], view.scores[1], view.passes[0], view.passes[1]])
 	var stake := "罚金 25，怯懦 +5，傲慢 −5"
+	if view.ties > 0:
+		label_line("本场已出现 %d 次同牌加赛" % view.ties)
+	if view.color != "":
+		label_line("舞约生效。有%s牌时须从中出一张。" % ("红" if view.color == "red" else "黑"))
+	if view.targeting == game.Items.GLASS:
+		label_line("勾选至多一张自己的牌及任意数量的对手牌背，再确认翻转。")
 	if game.wager_target == "demon":
 		stake = "全队灵魂"
-	elif game.fatal_wager:
+	elif game.wager_is_fatal():
 		stake = "契约生效，旅程结束"
+	elif game.wager_target == "duel":
+		stake = "%s阵亡" % game.members[game.challenger].name
 	elif game.wager_source == Run.Stage.BOSS:
 		stake += "，失去通关资格"
 	label_line("败局代价　" + stake)
@@ -77,12 +87,10 @@ func draw_screen() -> void:
 	label_line("队伍　" + "　".join(roster))
 	if game.members.has(game.leader):
 		label_line("主角背包　" + "、".join(game.members[game.leader].items))
-	if game.fatal_wager:
+	if game.fatal_wager and (game.stage != Run.Stage.TABLE or game.wager_is_fatal()):
 		label_line("生效契约　赌局最终判负，旅程结束。")
 	if game.stage == Run.Stage.TABLE:
 		table_info()
-	elif game.stage == Run.Stage.DUEL:
-		label_line("%s的手牌　%d　　对方　盖牌" % [game.members[game.challenger].name, game.own_card], 23)
 	elif game.stage == Run.Stage.END:
 		label_line(game.ending, 23)
 	else:

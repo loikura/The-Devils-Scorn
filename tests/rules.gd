@@ -25,20 +25,18 @@ func _initialize() -> void:
 	var g = Run.new(8)
 	check(g.choose("sign") and g.choose("sign_pact"), "Direct skill and contract")
 	check(g.choose("fight") and g.choose(g.leader), "Leader fights directly")
-	g.own_card = 2
-	g.enemy_card = 14
-	g.choose("reveal")
+	g.table.phase = g.Table.Phase.APPEAL
+	g.choose("accept")
 	check(g.stage == Run.Stage.END and g.ending.contains("契约"), "Pact overrides succession")
 	g = Run.new(8)
 	g.choose("fight")
 	for id in ["sheriff","thief"]:
 		g.members[id].fear = 100
 		g.choose(id)
-	check(g.challenger == g.leader and g.stage == Run.Stage.DUEL, "All refuse")
+	check(g.challenger == g.leader and g.stage == Run.Stage.TABLE, "All refuse")
 	prepare_loot_rolls(g, 2, true)
-	g.own_card = 2
-	g.enemy_card = 14
-	g.choose("reveal")
+	g.table.phase = g.Table.Phase.APPEAL
+	g.choose("accept")
 	check(g.options().size() == 2 and not g.has_skill("sign"), "Loss of sign and free succession")
 	g.choose("sheriff")
 	check(g.members.sheriff.items.has("笔") and g.members.sheriff.items.has("纸"), "Intact items inherited")
@@ -62,9 +60,8 @@ func _initialize() -> void:
 	g.choose("fight")
 	g.choose("thief")
 	prepare_loot_rolls(g, 1, false)
-	g.own_card = 2
-	g.enemy_card = 14
-	g.choose("reveal")
+	g.table.phase = g.Table.Phase.APPEAL
+	g.choose("accept")
 	check(g.stage == Run.Stage.ALTAR and not g.members.scavenger.items.has("旧钥匙"), "Ally death and item damage")
 	print("%d checks, %d failures" % [checks, failures])
 	quit(1 if failures else 0)

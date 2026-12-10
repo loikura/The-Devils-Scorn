@@ -6,7 +6,7 @@ const Deck = preload("res://core/deck.gd")
 
 func verify() -> String:
 	var run = Run.new(1907)
-	for id in ["fight", "scavenger", "redraw", "reveal"]:
+	for id in ["fight", "scavenger", "take_0", "cards"]:
 		if not run.choose(id):
 			return "rejected " + id
 	var record: Dictionary = run.replay_record()

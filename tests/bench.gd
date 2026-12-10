@@ -12,15 +12,15 @@ func measure(case_id: int, loops: int) -> Array:
 		match case_id:
 			0:
 				g.start_duel(g.leader)
-				checksum += g.own_card * 16 + g.enemy_card
+				checksum += g.table.hands[0][0] * 54 + g.table.hands[1][0]
 				g.events.clear()
 			1:
 				g = Run.new(i)
 				g.choose("fight")
 				g.choose("scavenger")
-				g.choose("redraw")
-				g.choose("reveal")
-				checksum += g.stage * 32 + g.own_card + g.enemy_card
+				g.choose("take_0")
+				g.choose("cards")
+				checksum += g.stage * 54 + g.table.hands[0][0]
 			2:
 				g.stage = Run.Stage.SELECT_FIGHTER
 				if g.choose("absent"):

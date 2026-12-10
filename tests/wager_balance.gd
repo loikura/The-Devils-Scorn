@@ -18,10 +18,14 @@ func matches(goal: int, luck_a: int, luck_b: int) -> void:
 		while t.phase!=Table.Phase.DONE:
 			t.choose("take_0")
 			t.choose("cards")
-			var high: int = t.hands[0].max()
+			var allowed := t.playable(0)
+			var high: int = allowed.max()
 			var skip := t.can_pass(0) and Cards.rank_of(high)<=11
-			var sent: int = t.hands[0].min() if skip else high
-			t.choose("play_%d"%sent)
+			var sent: int = allowed.min() if skip else high
+			if not t.choose("play_%d"%sent):
+				push_error("Rejected simulation play")
+				quit(1)
+				return
 			rounds += 1
 			t.choose("skip" if skip else "compare")
 			if t.phase == Table.Phase.APPEAL:
@@ -62,8 +66,7 @@ func _initialize() -> void:
 	for lucky in [0,100]:
 		var high := 0
 		for i in 100000:
-			var pool := Cards.CARDS.duplicate()
-			if Cards.rank_of(Cards.draw(pool,lucky,rng))>=14: high+=1
+			if Cards.rank_of(Cards.draw(lucky,rng))>=14: high+=1
 		print("first A or joker /100000 luck=",lucky," high=",high)
 	for goal in [1,2,3]:
 		matches(goal,50,50)
