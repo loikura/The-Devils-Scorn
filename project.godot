@@ -1,0 +1,15 @@
+config_version=5
+
+[application]
+config/name="魔人的赌局"
+run/main_scene="res://Start.tscn"
+config/features=PackedStringArray("4.3", "GL Compatibility")
+
+[display]
+window/size/viewport_width=900
+window/size/viewport_height=640
+window/stretch/mode="canvas_items"
+
+[rendering]
+renderer/rendering_method="gl_compatibility"
+environment/defaults/default_clear_color=Color(0.076, 0.069, 0.088, 1)
