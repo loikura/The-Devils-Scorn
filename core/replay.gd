@@ -3,9 +3,10 @@ extends RefCounted
 const Run = preload("res://core/run.gd")
 
 static func restore(record: Dictionary) -> Dictionary:
-	if record.get("version") not in [3, Run.REPLAY_VERSION] or typeof(record.get("seed")) != TYPE_INT or typeof(record.get("actions")) != TYPE_ARRAY:
+	if record.get("version") not in [3, 4, Run.REPLAY_VERSION] or typeof(record.get("seed")) != TYPE_INT or typeof(record.get("actions")) != TYPE_ARRAY:
 		return {"error": "Invalid replay header"}
 	var game = Run.new(record.seed)
+	game.rules_version = record.version
 	for index in record.actions.size():
 		var id = record.actions[index]
 		if record.version == 3 and game.stage == Run.Stage.BATTLE and id == "begin":

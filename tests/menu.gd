@@ -58,6 +58,21 @@ func verify() -> void:
 	for action in ["sign","notary","decline"]:
 		if not press_action(journey, action): break
 	expect(journey.game.stage == journey.Run.Stage.BOSS, "Notary refusal reaches the boss")
+	for gift in ["take_left_hand", "take_future"]:
+		journey.new_run()
+		for action in ["sign", gift, "wager_3", "take_0", "cards"]:
+			if not press_action(journey, action): break
+		if gift == "take_left_hand":
+			press_action(journey, "left_hand")
+			press_action(journey, "gild_2")
+			press_action(journey, "play_53")
+			expect(not journey.game.options().has("skip"), "mandatory joker cannot be skipped in the UI")
+		else:
+			press_action(journey, "future")
+			var found := false
+			for label in journey.box.find_children("*", "Label", true, false):
+				if label.text.begins_with("瓶中所见"): found = true
+			expect(found, "forecast must be readable before playing a card")
 	journey.game.finish("测试结算")
 	journey.draw_screen()
 	var back: Button

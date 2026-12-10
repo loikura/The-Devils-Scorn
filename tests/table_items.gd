@@ -183,7 +183,79 @@ func check_owners() -> void:
 	var restored := Replay.restore(replay.replay_record())
 	check(restored.has("run") and restored.run.table.hands == replay.table.hands and restored.run.rng.state == replay.rng.state, "replay reproduces hidden target flips")
 
+func check_left_hand() -> void:
+	var t := table([Items.LEFT_HAND, Items.DIE])
+	draft(t)
+	t.hands = [[7,8,12,53], [53,0,0,0]]
+	check(t.choose("left_hand") and not t.choose("own_1") and not t.choose("gild_0") and not t.choose("gild_5"), "prefix length validated")
+	check(t.choose("cancel") and t.hands[0] == [7,8,12,53], "cancel keeps gift and hand")
+	t.choose("left_hand")
+	check(t.choose("gild_2") and t.hands[0] == [53,53,12,53], "only the leftmost two become high jokers")
+	t.colors[0] = "black"
+	check(t.playable(0) == [53] and not t.choose("play_12"), "mandatory left card overrides color and other slots")
+	t.choose("play_53")
+	check(not t.choose("skip") and t.passes[0] == 2, "first forced round cannot skip")
+	t.choose("compare")
+	check(t.ties == 1 and t.forced_prefix[0] == 1 and t.hands[0][0] == 53, "tie discards first slot and advances queue")
+	draft(t)
+	t.hands[1] = [0,0]
+	t.choose("play_53")
+	check(t.npc_pass and not t.can_pass(0), "rival may skip independently")
+	t.choose("compare")
+	check(t.forced_prefix[0] == 0 and t.hands[0][0] == 12 and t.can_pass(0), "rival skip consumes last forced slot and restores choice")
+	check(not t.bags[0].has(Items.LEFT_HAND), "no new charge between rounds")
+	t.phase = Table.Phase.APPEAL
+	check(t.choose("die") and t.bags[0].get(Items.LEFT_HAND) == 1 and t.forced_prefix == [0,0], "restart resets hand and grants a fresh charge")
+	var npc := table([], [Items.LEFT_HAND])
+	draft(npc)
+	check(npc.forced_prefix[1] == 2 and npc.playable(1) == [53] and not npc.can_pass(1), "rival follows the same forced play rule")
+
+func check_future() -> void:
+	var t := table([Items.FUTURE, Items.GLASS, Items.DIE])
+	check(t.visible().forecast.is_empty() and not t.choose("future"), "future unavailable before picking a card")
+	draft(t, Items.DANCE, Items.TICKET)
+	t.hands = [[4,46,53], [0,1,49,51]]
+	t.bags[1][Items.WRIT] = 1
+	check(t.choose("future") and not t.choose("future"), "one use per match")
+	var state := t.rng.state
+	var view: Dictionary = t.visible().forecast
+	check(view.card == 51 and view.tools == [Items.TICKET, Items.WRIT], "reveals actual pick tool and planned writ")
+	check(t.visible().forecast == view and t.rng.state == state, "viewing does not reroll the opponent")
+	t.choose("red")
+	check(t.visible().forecast.card == 49, "new color requirement updates prediction")
+	t.choose("glass")
+	t.choose("back_2")
+	t.choose("flip")
+	view = t.visible().forecast
+	check(view.card == 1 and view.tools == [Items.TICKET], "changed hand updates both card and planned tools")
+	t.choose("play_46")
+	check(t.selected[1] == view.card and t.visible().forecast == view, "forecast agrees with actual lock")
+	t.choose("skip")
+	check(t.visible().forecast.is_empty() and not t.bags[0].has(Items.FUTURE), "no ongoing vision or recharge after a skip")
+	t.phase = Table.Phase.APPEAL
+	check(t.choose("die") and t.bags[0].get(Items.FUTURE) == 1, "bottle returns on a full rematch")
+	var guarded := table([], [Items.LEFT_HAND, Items.FUTURE])
+	guarded.bags[0][Items.PURSE] = 1
+	guarded.choose("purse")
+	check(guarded.deferred_loot[0].is_empty() and guarded.bags[1].size() == 2, "both new gifts are theft-proof")
+	for pickup in ["take_left_hand", "take_future"]:
+		var r := Run.new(37)
+		for action in ["sign", pickup, "wager_3", "take_0", "cards"]:
+			check(r.choose(action), "playable gift route: " + action)
+		var actions: Array = ["left_hand", "gild_2"] if pickup == "take_left_hand" else ["future"]
+		for action in actions: check(r.choose(action), "gift action: " + action)
+		var restored := Replay.restore(r.replay_record())
+		check(restored.has("run") and restored.run.table.visible() == r.table.visible(), "new gift replays exactly")
+		var gift := Items.LEFT_HAND if pickup == "take_left_hand" else Items.FUTURE
+		r.lose_member(r.leader, Run.Stage.BOSS)
+		r.choose("sheriff")
+		check(not r.members.sheriff.items.has(gift), "new gift stays with fallen owner")
+	var legacy := table(["沙漏"])
+	check(legacy.bags[0] == {Items.GLASS:1} and Items.GLASS == "天秤", "old item name receives the renamed scale")
+
 func _initialize() -> void:
+	check_left_hand()
+	check_future()
 	check_glass()
 	check_ties()
 	check_tools()

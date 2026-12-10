@@ -3,7 +3,7 @@ extends MarginContainer
 const Run = preload("res://core/run.gd")
 const TITLES := ["无声岗哨", "恶魔的礼物", "终点的胆小鬼", "谁来出战？", "指定继任者", "旅程结算", "牌桌", "守门首领战"]
 const Cards = preload("res://core/table_cards.gd")
-const DESCRIPTIONS := ["岗哨里一点声音也没有。守卫坚持要听你说明来意。", "恶魔把一枚六面相同的骰子和一只沙漏放上祭坛。", "胆小鬼握着门闩，眼睛一直瞟向逃生门。", "被选中的伙伴可以拒绝。所有伙伴都拒绝时，由主角上场。", "主角阵亡。选一位幸存者接过背包，继续带队。"]
+const DESCRIPTIONS := ["岗哨里一点声音也没有。守卫坚持要听你说明来意。", "祭坛上摆着一枚骰子、一架天秤、一只金手和一瓶晃动的未来。", "胆小鬼握着门闩，眼睛一直瞟向逃生门。", "被选中的伙伴可以拒绝。所有伙伴都拒绝时，由主角上场。", "主角阵亡。选一位幸存者接过背包，继续带队。"]
 var game
 var box := VBoxContainer.new()
 var run_seed := 0
@@ -32,9 +32,20 @@ func button_line(words: String, handler: Callable, parent: Control = box) -> voi
 	var button := Button.new()
 	button.text = words
 	if words.begins_with("选取 "):
-		button.tooltip_text = game.Items.HELP.get(words.trim_prefix("选取 "), "试玩样品，无主动效果。")
+		var item := words.trim_prefix("选取 ")
+		var row := HBoxContainer.new()
+		parent.add_child(row)
+		row.add_child(button)
+		var effect := Label.new()
+		effect.text = game.Items.SHORT.get(item, "试玩样品，无主动效果。")
+		effect.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		effect.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_theme_constant_override("separation", 12)
+		row.add_child(effect)
+		button.tooltip_text = game.Items.HELP.get(item, "")
+	else:
+		parent.add_child(button)
 	button.pressed.connect(handler)
-	parent.add_child(button)
 
 func table_info() -> void:
 	var view: Dictionary = game.table.visible()
@@ -42,10 +53,17 @@ func table_info() -> void:
 	var stake := "罚金 25，怯懦 +5，傲慢 −5"
 	if view.ties > 0:
 		label_line("本场已出现 %d 次同牌加赛" % view.ties)
-	if view.color != "":
+	if view.forced_prefix > 0:
+		label_line("左手还锁着 %d 张牌。只能出最左一张，不能跳过。" % view.forced_prefix)
+	elif view.color != "":
 		label_line("舞约生效。有%s牌时须从中出一张。" % ("红" if view.color == "red" else "黑"))
 	if view.targeting == game.Items.GLASS:
 		label_line("勾选至多一张自己的牌及任意数量的对手牌背，再确认翻转。")
+	elif view.targeting == game.Items.LEFT_HAND:
+		label_line("从左起几张变成大王？从本轮起必须依次打出，期间不能跳过。")
+	if not view.forecast.is_empty():
+		var tools: Array = view.forecast.tools
+		label_line("瓶中所见　对手出 %s　用具：%s" % [Cards.label(view.forecast.card), "无" if tools.is_empty() else "、".join(tools)])
 	if game.wager_target == "demon":
 		stake = "全队灵魂"
 	elif game.wager_is_fatal():

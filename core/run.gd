@@ -21,7 +21,7 @@ const DEFINITIONS := {
 	Stage.ALTAR: Encounters.ALTAR,
 	Stage.BOSS: Encounters.BOSS,
 }
-const REPLAY_VERSION := 4
+const REPLAY_VERSION := 5
 # Interim tuning for the existing death/loot prototype until a damage rule is chosen.
 const ITEM_BREAK_PERCENT := 30
 
@@ -46,10 +46,11 @@ var ending := ""
 var rng := RandomNumberGenerator.new()
 
 var initial_seed: int
+var rules_version := REPLAY_VERSION
 var history: Array[String] = []
 
 func replay_record() -> Dictionary:
-	return {"version": REPLAY_VERSION, "seed": initial_seed, "actions": history.duplicate()}
+	return {"version": rules_version, "seed": initial_seed, "actions": history.duplicate()}
 
 func _init(run_seed: int = 1) -> void:
 	initial_seed = run_seed
@@ -82,6 +83,8 @@ func can_choose(action: String) -> bool:
 		Stage.END:
 			return false
 	var definition: Dictionary = DEFINITIONS[stage]
+	if stage == Stage.ALTAR and action.begins_with("envy:"):
+		return rules_version >= 5 and members.has(action.trim_prefix("envy:"))
 	if not definition.has(action):
 		return false
 	return meets_requirement(definition[action][1])
@@ -99,6 +102,9 @@ func options() -> Dictionary:
 		for id in definition:
 			if meets_requirement(definition[id][1]):
 				actions[id] = definition[id][0]
+		if stage == Stage.ALTAR and rules_version >= 5:
+			for id in members:
+				actions["envy:" + id] = "让%s试签嫉妒契约（免受队友伤害，前往终点）" % members[id].name
 		return actions
 	match stage:
 		Stage.SELECT_FIGHTER:
@@ -141,6 +147,12 @@ func choose(action: String) -> bool:
 	if not can_choose(action):
 		return false
 	history.append(action)
+	if stage == Stage.ALTAR and action.begins_with("envy:"):
+		var signer: Dictionary = members[action.trim_prefix("envy:")]
+		signer["envy_pact"] = true
+		events.append("%s签下嫉妒契约，免受队友伤害。" % signer.name)
+		stage = Stage.BOSS
+		return true
 	if action in ["paradise", "notary"]:
 		waypoint = Waypoint.new(action == "notary", rng, members[leader].items)
 		stage = Stage.WAYPOINT
@@ -179,9 +191,10 @@ func choose(action: String) -> bool:
 					give_gift(leader, Items.DIE)
 					events.append("你签下了赌输即死的条款，拿到恒六骰子。")
 					stage = Stage.BOSS
-				"take_glass":
-					give_gift(leader, Items.GLASS)
-					events.append("沙漏与你绑定。上桌时获得一次翻转机会。")
+				"take_glass", "take_left_hand", "take_future":
+					var gift: String = {"take_glass": Items.GLASS, "take_left_hand": Items.LEFT_HAND, "take_future": Items.FUTURE}[action]
+					give_gift(leader, gift)
+					events.append("%s与你绑定。每场赌局可用一次。" % gift)
 					stage = Stage.BOSS
 				"leave": stage = Stage.BOSS
 		Stage.SELECT_FIGHTER:
@@ -201,7 +214,8 @@ func choose(action: String) -> bool:
 	return true
 
 func give_gift(id: String, item: String) -> void:
-	if item in Items.GIFTS and not members[id].items.has(item):
+	if item == "沙漏": item = Items.GLASS
+	if item in Items.GIFTS and not Items.owns(members[id].items, item):
 		members[id].items.append(item)
 
 func start_table(target: String, difficulty: int, actor: String) -> void:
@@ -265,6 +279,7 @@ func pay_theft_penalty() -> void:
 
 func start_battle(has_hook: bool) -> void:
 	battle = Battle.new(members, leader, has_hook, rng)
+	battle.legacy_stone = rules_version < 5
 	stage = Stage.BATTLE
 
 func settle_battle() -> void:
@@ -317,7 +332,7 @@ func lose_member(id: String, destination: int) -> void:
 func collect_loot(id: String) -> void:
 	var person: Dictionary = members[id]
 	for item in person.items:
-		if item in Items.GIFTS:
+		if item in Items.GIFTS or item == "沙漏":
 			events.append("%s随持有者消失。" % item)
 			continue
 		if rng.randi_range(0, 99) >= ITEM_BREAK_PERCENT:

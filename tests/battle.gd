@@ -117,6 +117,53 @@ func bridges() -> void:
 	expect(g.stage == Run.Stage.SUCCESSION and g.choose("sheriff") and g.stage == Run.Stage.END, "post-battle succession")
 	expect(g.ending.contains("通关") and g.members.size() == 1, "victory and multiple casualties")
 
+func stone_skill() -> void:
+	var front = setup()
+	front.members.scavenger.items.append("磨刀石")
+	front.choose("begin")
+	var b: Battle = front.battle
+	var before := b.rng.state
+	expect(b.options()["skill0:boss"].contains("伤害 12") and b.options()["skill0:archer"].contains("伤害 4"), "equipment and live rear in preview")
+	expect(front.choose("skill0:boss") and b.ap == 1 and b.units.boss.hp == 48 and b.rng.state == before, "front safe, rear triple before shield, pay two AP")
+	expect(not front.choose("skill0:archer") and b.rng.state == before, "unaffordable throw does not roll")
+	var snapshot := {}
+	for pact in ["envy:thief", "envy:scavenger"]:
+		for seed_no in 40:
+			var g = Run.new(seed_no)
+			for op in ["sign",pact,"battle","line:sheriff,thief,scavenger","begin","end_turn","end_turn"]:
+				if not g.choose(op): push_error("stone route: " + op)
+			var match_: Battle = g.battle
+			expect(match_.turn == "scavenger" and match_._ally_ahead() == "thief", "closest living teammate in front")
+			var probe := RandomNumberGenerator.new()
+			var roll_state := match_.rng.state
+			probe.state = roll_state
+			var misfire := probe.randi_range(0, 99) < Battle.STONE_MISFIRE_PERCENT
+			var guarded: bool = pact == "envy:thief"
+			snapshot[[guarded,misfire]] = true
+			var before_throw := match_.units.duplicate(true)
+			expect(match_.options()["skill0:boss"].contains("误中扒手"), "risk shown before committing")
+			g.choose("skill0:boss")
+			var ally_loss := 4 if misfire and not guarded else 0
+			var boss_loss := 0 if misfire else 9
+			expect(match_.units.thief.hp == before_throw.thief.hp - ally_loss and match_.units.sheriff == before_throw.sheriff, "only intended intercept, recipient immunity")
+			expect(match_.units.boss.hp + match_.units.boss.guard == before_throw.boss.hp + before_throw.boss.guard - boss_loss, "one stone hits exactly one target")
+			expect(match_.rng.state == probe.state and match_.ap == 3, "one roll and same cost for hit, miss and immunity")
+			var copy := Replay.restore(g.replay_record())
+			expect(copy.has("run") and copy.run.battle.units == match_.units and copy.run.rng.state == match_.rng.state, "pact and stone replay identically")
+			if misfire:
+				match_.units.thief.guard = 3
+				match_.rng.state = roll_state
+				match_.choose("skill0:boss")
+				expect(match_.units.thief.guard == (3 if guarded else 0), "immunity preserves shield; other friendly hits absorb after halving")
+			match_.units.thief.hp = 0
+			expect(match_._ally_ahead() == "sheriff", "fallen interceptor no longer blocks")
+			match_.units.sheriff.hp = 0
+			expect(match_._ally_ahead().is_empty(), "no friendly fire when alone")
+	expect(snapshot.size() == 4, "both risk outcomes seen with and without immunity")
+	var old := {"version":4,"seed":1,"actions":["sign","leave","battle",LINE,"begin","skill0:boss"]}
+	var restored := Replay.restore(old)
+	expect(restored.has("run") and restored.run.battle.ap == 2 and restored.run.battle.units.boss.guard == 5, "old replay keeps the one-point stone")
+
 func simulate(focus_boss: bool) -> void:
 	var wins := 0
 	var opener_kills := 0
@@ -174,6 +221,7 @@ func _initialize() -> void:
 		lamp.choose("end_turn")
 	expect(encounter.units.boss.guard == 0 and encounter.units.boss.max_ap == 5, "dead lantern cannot refresh, AP stays with opening slot")
 	formations_and_turns()
+	stone_skill()
 	equipment_and_ranges()
 	bridges()
 	simulate(false)

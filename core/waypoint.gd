@@ -40,7 +40,7 @@ func _init(notary: bool, random: RandomNumberGenerator, belongings: Array) -> vo
 		phase = Phase.NOTARY
 		var available := []
 		for offer in ASH_OFFERS:
-			if offer[0] not in belongings: available.append(offer)
+			if not Items.owns(belongings, offer[0]): available.append(offer)
 		if not available.is_empty():
 			choices = sample(available, rng.randi_range(1, available.size()), rng)
 	else:

@@ -11,7 +11,9 @@ var luck: Array
 var distributions: Array
 var fixed_die: bool
 var hidden_tray: bool
-var glass_owners: Array
+var starting_tools := [[], []]
+var forced_prefix: Array
+var future_open := false
 var phase: Phase
 var round_no: int
 var ties: int
@@ -44,7 +46,11 @@ func _init(random: RandomNumberGenerator, target: int, actor: Dictionary, rival:
 	distributions = [Odds.weights(actor, luck[0], actor.get("table_classes", [])),
 		Odds.weights(rival, luck[1], rival.get("table_classes", []))]
 	fixed_die = gift or Items.DIE in actor.get("items", [])
-	glass_owners = [Items.GLASS in actor.get("items", []), Items.GLASS in rival.get("items", [])]
+	var players := [actor, rival]
+	for seat in 2:
+		for tool in Items.TABLE_GIFTS:
+			if Items.owns(players[seat].get("items", []), tool):
+				starting_tools[seat].append(tool)
 	hidden_tray = rival.get("hidden_tray", false)
 	_restart()
 
@@ -55,9 +61,10 @@ func _restart() -> void:
 	passes = [goal, goal]
 	bags = [{}, {}]
 	deferred_loot = [[], []]
+	forced_prefix = [0, 0]
 	for seat in 2:
-		if glass_owners[seat]:
-			_add_item(seat, Items.GLASS)
+		for tool in starting_tools[seat]:
+			_add_item(seat, tool)
 	hands = Cards.deal([6, 12, 20][goal - 1], luck[0], luck[1], rng)
 	_draft()
 
@@ -74,6 +81,7 @@ func _draft() -> void:
 	used_items = [{}, {}]
 	colors = ["", ""]
 	npc_pass = false
+	future_open = false
 	_clear_target()
 	phase = Phase.DRAFT
 
@@ -148,9 +156,11 @@ func _npc_select() -> void:
 	phase = Phase.OBSERVE
 
 func can_pass(seat: int) -> bool:
-	return passes[seat] > 0 and round_no < 4 * goal - 1
+	return forced_prefix[seat] == 0 and passes[seat] > 0 and round_no < 4 * goal - 1
 
 func playable(seat: int) -> Array:
+	if forced_prefix[seat] > 0:
+		return [hands[seat][0]]
 	if colors[seat] != "":
 		var allowed := []
 		for card in hands[seat]:
@@ -181,6 +191,12 @@ func _dance(seat: int, color: String) -> void:
 	_spend(seat, Items.DANCE)
 	colors[1 - seat] = color
 
+func _gild_prefix(seat: int, count: int) -> void:
+	_spend(seat, Items.LEFT_HAND)
+	for index in count:
+		hands[seat][index] = Cards.COUNT - 1
+	forced_prefix[seat] = count
+
 func _npc_prepare() -> void:
 	for item in [Items.TICKET, Items.HOOK]:
 		if _available(1, item):
@@ -197,18 +213,44 @@ func _npc_prepare() -> void:
 			_use_glass(1, own, backs)
 	if _available(1, Items.DANCE):
 		_dance(1, "red" if rng.randi_range(0, 1) == 1 else "black")
+	if _available(1, Items.LEFT_HAND):
+		_gild_prefix(1, mini(goal - scores[1], hands[1].size()))
 
-func _npc_lock() -> void:
+func _npc_plan() -> Dictionary:
 	var allowed := playable(1)
 	var strongest: int = allowed.max()
-	npc_pass = can_pass(1) and Cards.rank_of(strongest) <= 11
-	selected[1] = allowed.min() if npc_pass else strongest
-	if not npc_pass and can_pass(0) and _available(1, Items.WRIT):
+	var skip := can_pass(1) and Cards.rank_of(strongest) <= 11
+	return {"card": allowed.min() if skip else strongest, "skip": skip,
+		"writ": not skip and can_pass(0) and _available(1, Items.WRIT)}
+
+func _npc_lock() -> void:
+	var plan := _npc_plan()
+	npc_pass = plan.skip
+	selected[1] = plan.card
+	if plan.writ:
 		_spend(1, Items.WRIT)
+
+func _forecast() -> Dictionary:
+	if not future_open or phase not in [Phase.PICK, Phase.COMPARE]:
+		return {}
+	var tools := []
+	for item in used_items[1]:
+		if item in [Items.TICKET, Items.HOOK, Items.GLASS, Items.DANCE, Items.LEFT_HAND, Items.WRIT]:
+			tools.append(item)
+	if phase == Phase.COMPARE:
+		return {"card": selected[1], "tools": tools}
+	var plan := _npc_plan()
+	if plan.writ:
+		tools.append(Items.WRIT)
+	return {"card": plan.card, "tools": tools}
 
 func _compare(player_pass: bool) -> void:
 	for seat in 2:
-		hands[seat].erase(selected[seat])
+		if forced_prefix[seat] > 0:
+			hands[seat].pop_front()
+			forced_prefix[seat] -= 1
+		else:
+			hands[seat].erase(selected[seat])
 	var skipped := [player_pass, npc_pass]
 	for seat in 2:
 		if skipped[seat]:
@@ -268,6 +310,8 @@ func can_choose(action: String) -> bool:
 		var index := int(parts[1])
 		if index < 0 or str(index) != parts[1]:
 			return false
+		if targeting == Items.LEFT_HAND:
+			return parts[0] == "gild" and index >= 1 and index <= hands[0].size()
 		return (parts[0] == "own" and index < hands[0].size()) or (parts[0] == "back" and targeting == Items.GLASS and index < hands[1].size())
 	return options().has(action)
 
@@ -286,6 +330,11 @@ func options() -> Dictionary:
 			actions["cards"] = "出牌"
 		Phase.PICK:
 			if not targeting.is_empty():
+				if targeting == Items.LEFT_HAND:
+					for count in range(1, hands[0].size() + 1):
+						actions["gild_%d" % count] = "前 %d 张" % count
+					actions["cancel"] = "取消"
+					return actions
 				for i in hands[0].size():
 					var face := Cards.label(hands[0][i])
 					if targeting == Items.GLASS:
@@ -302,7 +351,9 @@ func options() -> Dictionary:
 				actions["play_%d" % card] = Cards.label(card)
 			if _available(0, Items.TICKET): actions["ticket"] = "用车票换一张手牌"
 			if _available(0, Items.HOOK): actions["hook"] = "用银钩交换一张手牌"
-			if _available(0, Items.GLASS): actions["glass"] = "用沙漏翻转牌面"
+			if _available(0, Items.GLASS): actions["glass"] = "用天秤翻转牌面"
+			if _available(0, Items.LEFT_HAND): actions["left_hand"] = "用贪婪的左手点金"
+			if _available(0, Items.FUTURE): actions["future"] = "打开简易的瓶中未来（预见本轮）"
 			if _available(0, Items.DANCE):
 				actions["red"] = "邀对手与红牌共舞"
 				actions["black"] = "邀对手与黑牌共舞"
@@ -328,6 +379,10 @@ func choose(action: String) -> bool:
 			phase = Phase.PICK
 			_npc_prepare()
 		"glass": targeting = Items.GLASS
+		"left_hand": targeting = Items.LEFT_HAND
+		"future":
+			_spend(0, Items.FUTURE)
+			future_open = true
 		"ticket": targeting = Items.TICKET
 		"hook": targeting = Items.HOOK
 		"cancel": _clear_target()
@@ -352,6 +407,9 @@ func choose(action: String) -> bool:
 			var parts := action.split("_")
 			var index := int(parts[1])
 			match parts[0]:
+				"gild":
+					_gild_prefix(0, index)
+					_clear_target()
 				"take":
 					choices[0] = index
 					_npc_select()
@@ -375,6 +433,7 @@ func choose(action: String) -> bool:
 func visible() -> Dictionary:
 	return {"round": round_no, "limit": 4 * goal - 1, "ties": ties, "goal": goal, "scores": scores.duplicate(),
 		"passes": passes.duplicate(), "hand": hands[0].duplicate(), "bag": bags[0].duplicate(),
+		"forced_prefix": forced_prefix[0], "forecast": _forecast(),
 		"color": colors[0], "targeting": targeting, "selected_card": selected[0], "opponent_tray": observed_tray(1),
 		"observed_pick": observed_pick(0), "die_available": not used_die, "note": note}
 

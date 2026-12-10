@@ -8,9 +8,24 @@ const HOOK := "袖口银钩"
 const PURSE := "夹层钱袋"
 const WRIT := "伪造的弃权书"
 const DANCE := "最后一支舞"
-const GLASS := "沙漏"
+const GLASS := "天秤"
+const LEFT_HAND := "贪婪的左手"
+const FUTURE := "简易的瓶中未来"
 const DIE := "恒六骰子"
-const GIFTS := [GLASS, DIE]
+const GIFTS := [GLASS, DIE, LEFT_HAND, FUTURE]
+const TABLE_GIFTS := [GLASS, LEFT_HAND, FUTURE]
+
+static func owns(items: Array, gift: String) -> bool:
+	return gift in items or (gift == GLASS and "沙漏" in items)
+const SHORT := {
+	SCOPE: "下次选物时，偷看对手选了哪件。魔术师手套能骗过它。",
+	TICKET: "选牌时，弃一张手牌，再抽一张。",
+	HOOK: "选牌时，用你的一张手牌换对手一张随机暗牌。",
+	PURSE: "下次选物时，从对手的旧道具里随机偷一件。",
+	GLOVE: "下次选物时，让对手看到四件假货。望远镜也会看错。",
+	WRIT: "扣牌后暗用。若只有对手跳过，照扣次数，照常比牌。",
+	DANCE: "指定红或黑。对手手里有这个颜色，就必须出这个颜色。"
+}
 const HELP := {
 	SCOPE: "留到下次选物时使用，查看对手选中的道具。手套可以伪造结果。",
 	GLOVE: "留到下次选物时使用，把自己的候选和选中结果显示为四件不同的假道具。",
