@@ -10,11 +10,13 @@ func _initialize() -> void:
 		var run = Run.new(seed_index)
 		var pilot := RandomNumberGenerator.new()
 		pilot.seed = seed_index + 1024
-		for turn in 100:
+		for turn in 900:
 			var choices: Dictionary = run.options()
 			var state := [run.stage, run.members, run.leader, run.refused, run.salvage,
 				run.redraw, run.own_card, run.enemy_card, run.ending, run.events,
 				run.fatal_wager, run.dice_gift, run.rng.state, choices]
+			if run.table:
+				state.append(run.table.visible())
 			digest.update(var_to_bytes(state))
 			steps += 1
 			if run.stage == Run.Stage.END:

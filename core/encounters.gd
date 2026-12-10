@@ -2,16 +2,19 @@ extends RefCounted
 ## Event definitions. Empty requirements denote unconditional actions.
 ## Each action is [button text, requirement]. Effects are applied by Run.
 const GATE := {
+	"wager_1": ["偷取岗哨印记（3 轮抢 1 胜）", ""],
 	"sign": ["请懂手语的成员向守卫说明来意", "sign"],
 	"write": ["用纸笔写下理由", "writing_tools"],
 	"fight": ["以一场牌战赌通行权（败者出战人阵亡）", ""],
 }
 const ALTAR := {
+	"wager_2": ["偷取精英印记（7 轮抢 2 胜）", ""],
 	"sign_pact": ["签约领恒六骰子（此后输掉任何赌局即整局失败）", ""],
 	"demon": ["与恶魔赌全队灵魂，赢取无约束的骰子", ""],
 	"leave": ["谢绝，前往终点", ""],
 }
 const BOSS := {
+	"wager_3": ["偷取首领印记（11 轮抢 3 胜）", ""],
 	"scorn": ["讥讽胆小鬼，让他自己逃走", "high_pride"],
 	"roll": ["接受骰子挑战（掷出 6 即胜）", "gift"],
 	"fight": ["向胆小鬼发起牌战（败者出战人阵亡）", ""],

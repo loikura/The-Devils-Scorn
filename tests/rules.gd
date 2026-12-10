@@ -4,6 +4,17 @@ const Run = preload("res://core/run.gd")
 var failures := 0
 var checks := 0
 
+func prepare_loot_rolls(game, count: int, intact: bool) -> void:
+	for candidate in 1000:
+		game.rng.seed = candidate
+		var ok := true
+		for i in count:
+			if (game.rng.randi_range(0, 99) >= Run.ITEM_BREAK_PERCENT) != intact:
+				ok = false
+		if ok:
+			game.rng.seed = candidate
+			return
+
 func check(ok: bool, message: String) -> void:
 	checks += 1
 	if not ok:
@@ -24,7 +35,7 @@ func _initialize() -> void:
 		g.members[id].fear = 100
 		g.choose(id)
 	check(g.challenger == g.leader and g.stage == Run.Stage.DUEL, "All refuse")
-	g.members[g.leader].luck = 100
+	prepare_loot_rolls(g, 2, true)
 	g.own_card = 2
 	g.enemy_card = 14
 	g.choose("reveal")
@@ -37,24 +48,20 @@ func _initialize() -> void:
 	g.choose("write")
 	g.choose("sign_pact")
 	g.choose("demon")
-	g.choose(g.leader)
-	g.own_card = 14
-	g.enemy_card = 2
-	g.choose("reveal")
+	g.table.won = true
+	g.settle_wager()
 	check(not g.fatal_wager and g.dice_gift and g.choose("roll"), "Win release and keep gift")
 	g = Run.new(2)
 	g.choose("sign")
 	g.choose("demon")
-	g.choose(g.leader)
-	g.own_card = 2
-	g.enemy_card = 14
-	g.choose("reveal")
+	g.table.phase = g.Table.Phase.APPEAL
+	g.choose("accept")
 	check(g.stage == Run.Stage.END and g.ending.contains("灵魂"), "Lose soul wager")
 	g = Run.new(11)
 	g.members.thief.fear = 0
-	g.members.thief.luck = 0
 	g.choose("fight")
 	g.choose("thief")
+	prepare_loot_rolls(g, 1, false)
 	g.own_card = 2
 	g.enemy_card = 14
 	g.choose("reveal")

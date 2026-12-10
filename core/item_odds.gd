@@ -1,29 +1,36 @@
 extends RefCounted
-## One roll per offer slot, using the acting character's attributes.
-## Keys in stats must be registered item categories, excluding "common".
-static func weights(stats: Dictionary) -> Dictionary:
-	var tickets := {}
-	var sum := 0
-	var categories := stats.keys()
-	categories.sort()
-	for category in categories:
-		if category == "common":
-			continue
-		var value := clampi(int(stats[category]), 0, 100)
-		tickets[category] = value * 2
-		sum += value
-	var total := maxi(600, sum * 3)
-	tickets["common"] = total - sum * 2
-	return {"tickets": tickets, "total": total}
+## Fixed point tickets: 3000 tickets are exactly one full offer position.
+const TYPES := ["theft", "fraud", "lust"]
+const TOTAL := 3000
 
-static func offer_categories(stats: Dictionary, rng: RandomNumberGenerator) -> Array[String]:
-	var dist := weights(stats)
+static func weights(stats: Dictionary, luck: int = 0, locks: Array = []) -> Dictionary:
+	var tickets := {}
+	for kind in TYPES:
+		if locks.has(kind):
+			tickets[kind] = 1
+	if not tickets.is_empty():
+		return {"total": tickets.size(), "tickets": tickets}
+	var remaining := TOTAL
+	for kind in TYPES:
+		var stat := clampi(int(stats.get(kind, 0)), 0, 100)
+		var count := mini(1000, 300 + 7 * stat + roundi(0.6 * clampi(luck, 0, 100)))
+		tickets[kind] = count
+		remaining -= count
+	tickets["common"] = remaining
+	return {"total": TOTAL, "tickets": tickets}
+
+static func roll_category(dist: Dictionary, rng: RandomNumberGenerator) -> String:
+	var ticket := rng.randi_range(0, dist.total - 1)
+	for kind in dist.tickets:
+		ticket -= int(dist.tickets[kind])
+		if ticket < 0:
+			return kind
+	assert(false, "incomplete ticket distribution")
+	return ""
+
+static func offer_categories(stats: Dictionary, rng: RandomNumberGenerator, luck: int = 0, locks: Array = []) -> Array[String]:
+	var dist := weights(stats, luck, locks)
 	var slots: Array[String] = []
-	for slot in 4:
-		var roll := rng.randi_range(0, dist.total - 1)
-		for category in dist.tickets:
-			roll -= int(dist.tickets[category])
-			if roll < 0:
-				slots.append(category)
-				break
+	for i in 4:
+		slots.append(roll_category(dist, rng))
 	return slots

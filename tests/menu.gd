@@ -10,6 +10,15 @@ func expect(ok: bool, message: String) -> void:
 		failures += 1
 		push_error(message)
 
+func press_action(journey, action: String) -> bool:
+	var caption: String = journey.game.options().get(action, "")
+	for button in journey.box.find_children("*", "Button", true, false):
+		if not caption.is_empty() and button.text == caption:
+			button.pressed.emit()
+			return true
+	expect(false, "Missing action button: " + action)
+	return false
+
 func verify() -> void:
 	var path: String = ProjectSettings.get_setting("application/run/main_scene")
 	expect(path == "res://Start.tscn", "Expected title screen as project entry point")
@@ -20,6 +29,14 @@ func verify() -> void:
 	await scene_changed
 	var journey = current_scene
 	expect(journey.game.stage == journey.Run.Stage.GATE, "Expected a fresh run at the gate")
+	if press_action(journey, "wager_1") and press_action(journey, "take_0") and press_action(journey, "cards"):
+		var table = journey.game.table
+		var first_card: int = table.visible().hand[0]
+		if press_action(journey, "play_%d" % first_card) and press_action(journey, "skip"):
+			var view: Dictionary = table.visible()
+			expect(view.round == 2 and view.scores == [0, 0], "Skip must advance the table without a point")
+			expect(view.passes[0] == 0 and view.hand.size() == 5, "A skip spends one pass and one card")
+			expect(journey.game.options().has("take_0"), "Round two must offer items again")
 	journey.game.finish("测试结算")
 	journey.draw_screen()
 	var back: Button
