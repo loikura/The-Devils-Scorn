@@ -70,7 +70,7 @@ func _draw() -> void:
 				if id == b.turn: words(x-45,35,90,"▼ 行动中",GOLD,14)
 		return
 	var merchant: bool = game.stage == game.Stage.CART
-	var title := "走私犯" if merchant else "对家"
+	var title := "走私犯" if merchant or game.wager_source == game.Stage.CART else "对家"
 	words(0,24,w,title,GOLD)
 	draw_colored_polygon(PackedVector2Array([Vector2(w*.18,58),Vector2(w*.82,58),Vector2(w-10,145),Vector2(10,145)]),Color("#544438") if merchant else Color("#304b4c"))
 	if merchant:
@@ -84,6 +84,8 @@ func _draw() -> void:
 			var x := w/2 + (i-(things.size()-1)*.5)*minf(w*.15,107)
 			draw_rect(Rect2(x-43,82,86,38),Color("#302c2a"))
 			words(x-43,106,86,things[i],IVORY,14)
+	elif game.stage == game.Stage.SELECT_FIGHTER:
+		words(0,108,w,get_node("/root/Preferences").t("等待入座","Waiting for a player"),IVORY)
 	else:
 		var cards := mini(8,game.table.hands[0].size())
 		for i in cards:

@@ -23,6 +23,7 @@ const Table = preload("res://core/wager_table.gd")
 var table: Table
 var wager_source: int
 var wager_target := ""
+var wager_difficulty := 1
 var coins := 100
 
 const Items = preload("res://core/table_items.gd")
@@ -32,7 +33,7 @@ const DEFINITIONS := {
 	Stage.ALTAR: Encounters.ALTAR,
 	Stage.BOSS: Encounters.BOSS,
 }
-const REPLAY_VERSION := 8
+const REPLAY_VERSION := 9
 # Interim tuning for the existing death/loot prototype until a damage rule is chosen.
 const ITEM_BREAK_PERCENT := 30
 
@@ -81,7 +82,10 @@ func meets_requirement(requirement: String) -> bool:
 		"writing_tools": return members[actor].items.has("纸") and members[actor].items.has("笔")
 		"high_pride": return members[leader].pride >= 80
 		"gift": return Items.DIE in members[actor].items
-		"contract": return members[actor].get("fatal_pact", false)
+		"contract":
+			if selects_wager_player() and stage == Stage.BOSS:
+				return has_wager_candidate("demon",stage)
+			return members[actor].get("fatal_pact", false)
 	return false
 
 func can_choose(action: String) -> bool:
@@ -105,7 +109,7 @@ func can_choose(action: String) -> bool:
 		Stage.TABLE:
 			return table.can_choose(action)
 		Stage.SELECT_FIGHTER:
-			return members.has(action) and (action == leader or not refused.has(action))
+			return members.has(action) and not refused.has(action) and (not selects_wager_player() or eligible_for_wager(action,wager_target,wager_source))
 		Stage.SUCCESSION:
 			return members.has(action)
 		Stage.END:
@@ -119,6 +123,8 @@ func can_choose(action: String) -> bool:
 
 func forbids(action: String) -> bool:
 	if origin_id.is_empty(): return false
+	if selects_wager_player() and (action.begins_with("wager_") or action == "steal_hook"):
+		return not has_wager_candidate(action,stage)
 	var who: String = road.speaker if stage in [Stage.GATE,Stage.BOSS] else leader
 	return who == "judge" and (action.begins_with("wager_") or action == "steal_hook")
 
@@ -155,10 +161,12 @@ func options() -> Dictionary:
 	if road and stage in [Stage.ROAD, Stage.CART]: return road.choices(self)
 	match stage:
 		Stage.SELECT_FIGHTER:
-			actions[leader] = "主角亲自出战"
+			if can_choose(leader):
+				actions[leader] = "%s亲自上桌" % members[leader].name if selects_wager_player() else "主角亲自出战"
 			for id in members:
-				if id != leader and not refused.has(id):
-					actions[id] = "请%s出战（%s%% 可能拒绝）" % [members[id].name, members[id].fear]
+				if id != leader and can_choose(id):
+					var caption := "请%s上桌（%s%% 可能拒绝）" if selects_wager_player() else "请%s出战（%s%% 可能拒绝）"
+					actions[id] = caption % [members[id].name, members[id].fear]
 		Stage.SUCCESSION:
 			for id in members:
 				actions[id] = "指定%s接任" % members[id].name
@@ -290,11 +298,11 @@ func _choose(action: String) -> bool:
 		start_battle(false)
 		return true
 	if action == "steal_hook":
-		start_table(action, 3, road.speaker if road else leader)
+		enter_wager(action, 3, road.speaker if road else leader)
 		return true
 	if action.begins_with("wager_") or action == "demon":
 		var difficulty := 2 if action == "demon" else int(action.trim_prefix("wager_"))
-		start_table(action, difficulty, road.speaker if road and stage in [Stage.GATE, Stage.BOSS] else leader)
+		enter_wager(action, difficulty, road.speaker if road and stage in [Stage.GATE, Stage.BOSS] else leader)
 		return true
 	match stage:
 		Stage.GATE:
@@ -328,13 +336,7 @@ func _choose(action: String) -> bool:
 					stage = Stage.BOSS
 				"leave": stage = Stage.BOSS
 		Stage.SELECT_FIGHTER:
-			if action != leader and rng.randi_range(0, 99) < int(members[action].fear):
-				refused.append(action)
-				events.append("%s拒绝出战。" % members[action].name)
-				if refused.size() == members.size() - 1:
-					start_duel(leader)
-			else:
-				start_duel(action)
+			choose_wager_player(action)
 		Stage.SUCCESSION:
 			leader = action
 			if resume_stage == Stage.SPOILS: prize_actor = leader
@@ -465,9 +467,51 @@ func take_prize(action: String) -> void:
 	spared = false
 	stage = Stage.ROAD
 
-func start_table(target: String, difficulty: int, actor: String) -> void:
-	wager_actor = actor
+func selects_wager_player() -> bool:
+	return rules_version >= 9 and not origin_id.is_empty()
+
+func eligible_for_wager(id: String, target: String, source: int) -> bool:
+	if target == "demon" and source == Stage.BOSS: return members[id].get("fatal_pact",false)
+	return id != "judge" or (not target.begins_with("wager_") and target != "steal_hook")
+
+func has_wager_candidate(target: String, source: int) -> bool:
+	for id in members:
+		if eligible_for_wager(id,target,source): return true
+	return false
+
+func enter_wager(target: String, difficulty: int, previous_actor: String) -> void:
+	if not selects_wager_player():
+		start_table(target,difficulty,previous_actor)
+		return
 	wager_source = stage
+	wager_target = target
+	wager_difficulty = difficulty
+	wager_actor = ""
+	challenger = ""
+	refused.clear()
+	stage = Stage.SELECT_FIGHTER
+
+func choose_wager_player(id: String) -> void:
+	if id != leader and rng.randi_range(0,99) < int(members[id].fear):
+		refused.append(id)
+		events.append(("%s拒绝上桌。" if selects_wager_player() else "%s拒绝出战。") % members[id].name)
+		for other in members:
+			if other != leader and can_choose(other): return
+		if not can_choose(leader):
+			stage = wager_source
+			events.append("无人愿意且有资格入座，赌局没有开始。")
+			return
+		id = leader
+	if not selects_wager_player():
+		start_duel(id)
+		return
+	if wager_target == "duel": challenger = id
+	start_table(wager_target,wager_difficulty,id,wager_source)
+	events.append("%s入座，赌上通行权与性命。" % members[id].name if wager_target == "duel" else "%s入座，开始赌局。" % members[id].name)
+
+func start_table(target: String, difficulty: int, actor: String, source := -1) -> void:
+	wager_actor = actor
+	wager_source = stage if source < 0 else source
 	wager_target = target
 	var rival := {"luck": 50, "fraud": difficulty * 20, "hidden_tray": difficulty == 3}
 	table = Table.new(rng, difficulty, members[actor], rival)
@@ -606,6 +650,9 @@ func settle_battle() -> void:
 var opponent := ""
 func request_fighter(target: String) -> void:
 	opponent = target
+	if selects_wager_player():
+		enter_wager("duel",3 if target == "boss" else 1,leader)
+		return
 	refused.clear()
 	stage = Stage.SELECT_FIGHTER
 

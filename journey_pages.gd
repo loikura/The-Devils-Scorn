@@ -41,6 +41,7 @@ func _ready() -> void:
 	details.add_theme_constant_override("separation",8)
 	list.add_child(details)
 	owner_id = game.road.speaker if game.road and game.members.has(game.road.speaker) else game.leader
+	if game.table: owner_id = game.wager_actor
 	for id in game.members:
 		var b := Button.new()
 		b.text = prefs.word(game.members[id].name)

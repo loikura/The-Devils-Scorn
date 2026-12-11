@@ -73,6 +73,8 @@ func choices(game) -> Dictionary:
 	if game.stage == game.Stage.GATE: out["gate_battle"] = "战斗 · 闯过岗哨"
 	if game.stage == game.Stage.CART: out["cart_fight"] = "战斗"
 	if refuses(): return out
+	if game.selects_wager_player() and game.stage in [game.Stage.GATE,game.Stage.BOSS] and game.members.size() > 1 and tab != "talk":
+		out["talk"] = "交流"
 	match game.stage:
 		game.Stage.GATE:
 			if game.Characters.BELL in person.items: out["ring_bell"] = "把铜铃抛到门楼另一侧，引开守卫"
@@ -96,6 +98,7 @@ func choices(game) -> Dictionary:
 				if speaker != "judge" and GLOVE in person.items and KEY in stock: out["lift"] = "戴盗贼手套，取桌角的钥匙"
 				if speaker != "judge" and MANUAL in person.items: out["bluff"] = "翻开职业骗子手册，冒充收货人"
 				if invited and VENOM in person.items: out["curse"] = "使用寂宴印，在宴杯中下毒"
+	if game.selects_wager_player() and tab not in ["talk","trade"]: return out
 	for id in game.members:
 		if id == speaker: continue
 		var left: int = patience[npc] - 1
@@ -118,6 +121,7 @@ func act(action: String, game) -> void:
 		x = STOPS[stop]
 		if stop in ["cart", "gate", "boss"]:
 			npc = stop
+			if game.selects_wager_player(): tab = "meet"
 			if not patience.has(stop): patience[stop] = initial_patience(game,stop)
 			if game.members.has(seated.get(stop, "")): speaker = seated[stop]
 			seated[stop] = speaker
@@ -158,7 +162,7 @@ func act(action: String, game) -> void:
 			game.start_battle(false)
 			game.battle.gate_fight = true
 		"talk", "trade":
-			if game.pay_blood(speaker): tab = action
+			if game.stage != game.Stage.CART or game.pay_blood(speaker): tab = action
 		"map":
 			distracted = true
 			game.events.append("走私犯双手撑开地图，桌角的铜钥匙无人看管。")
@@ -172,7 +176,7 @@ func act(action: String, game) -> void:
 			angry = true
 			game.events.append("他踢开护板。若是开战，他会把行动点全留给攻击。")
 			game.demand_battle("cart")
-		"cart_wager": game.start_table("cart_prize",1,speaker)
+		"cart_wager": game.enter_wager("cart_prize",1,speaker)
 		"cart_fight":
 			game.start_battle(false)
 			game.battle.cart_fight = true

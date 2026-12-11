@@ -153,7 +153,7 @@ func cart_and_gear() -> void:
 	check(not g.choose("wear:thief:smuggler:铁扣腕带") and g.choose("remove:smuggler:accessory"),"cannot duplicate worn gear")
 	g = new_game("patient")
 	visit(g,"cart")
-	check(not g.can_choose("talk") and g.choose("cart_wager"),"silent character can sit at a wager")
+	check(not g.can_choose("talk") and g.choose("cart_wager") and g.choose("patient"),"silent character can sit at a wager")
 	g.table.won = true
 	g.settle_wager()
 	check(not g.choose("prize_recruit") and g.choose("prize:磨刀石") and not g.choose("prize:干粮"),"one reward and solo restriction")
@@ -197,6 +197,7 @@ func combinations() -> void:
 	curse(g,"色欲")
 	visit(g,"cart")
 	g.choose("cart_wager")
+	g.choose("judge")
 	check(g.table.distributions[0].tickets.keys() == ["lust"],"lust locks personal wager pool")
 	for sin_name in g.Curses.DESCRIPTIONS:
 		check(not g.Characters.WEAPONS.has(sin_name) and g.Characters.slot(sin_name) == "","curse is never equipment")
