@@ -59,6 +59,9 @@ var result := ""
 var journal: Array[String] = []
 var rules_version := RULES_VERSION
 var wanted := ""
+var cart_fight := false
+var gate_fight := false
+var enraged := false
 
 func _init(party: Dictionary, core: String, has_hook: bool, random: RandomNumberGenerator) -> void:
 	roster = party
@@ -121,9 +124,12 @@ func start() -> void:
 		unit.attack_bonus = maxi(0, int(person.get("attack_bonus", 0))) + equipment.count("磨刀石")
 		unit.guard_bonus = equipment.count("铁扣腕带")
 		unit.heal_bonus = equipment.count("苦艾药膏") * 2
-	_new_unit("guard","持盾侍卫",1,"shield",18)
-	_new_unit("archer","提灯弩手",1,"bow",16)
-	_new_unit("boss","守门首领",1,"sword" if stolen else "hook",54)
+	if cart_fight or gate_fight:
+		_new_unit("boss","走私犯" if cart_fight else "岗哨守卫",1,"sword",26)
+	else:
+		_new_unit("guard","持盾侍卫",1,"shield",18)
+		_new_unit("archer","提灯弩手",1,"bow",16)
+		_new_unit("boss","守门首领",1,"sword" if stolen else "hook",54)
 	for line in lines:
 		for i in line.size():
 			units[line[i]].max_ap = position_ap(i, line.size())
@@ -153,7 +159,7 @@ func targets(actor: String, reach: String) -> Array:
 
 func _new_round() -> void:
 	round_no += 1
-	if units.archer.hp > 0:
+	if units.has("archer") and units.archer.hp > 0:
 		units.boss.guard = maxi(units.boss.guard, 6)
 		journal.append("提灯弩手点灯：首领获得 6 点护盾。")
 	var first := living(0)
@@ -208,6 +214,10 @@ func _enemy_turn() -> void:
 	var actor: Dictionary = units[turn]
 	var range_id: String = WEAPONS[actor.weapon][1]
 	while ap > 0 and phase == Phase.ACTIVE:
+		if cart_fight and not enraged and ap <= 2:
+			actor.guard += 3 * ap
+			ap = 0
+			break
 		var available := targets(turn, range_id)
 		if available.is_empty():
 			actor.guard += 3
@@ -467,6 +477,9 @@ func summary() -> String:
 		var order := []
 		for id in formation: order.append(roster[id].name)
 		var foe := "刀剑（钩爪已被偷走）" if stolen else "钩爪（专打末位）"
+		if cart_fight or gate_fight:
+			var identity := "走私犯" if cart_fight else "岗哨守卫"
+			return "敌阵　%s · 26 血，%s。\n已选阵位　%s" % [identity, "会连续进攻" if enraged or gate_fight else "会留力防御", " → ".join(order)]
 		return "敌阵　持盾侍卫（3 点） → 提灯弩手（4 点） → 守门首领·%s（5 点，54 血）\n提灯弩手存活时每轮开始为首领提供 6 盾。\n装备　%s\n已选阵位　%s" % [foe, "、".join(kit), " → ".join(order)]
 	var rows := ["第 %d 轮　%s行动　剩余 %d / %d 点" % [round_no, units[turn].name, ap, units[turn].max_ap]]
 	for side in 2:

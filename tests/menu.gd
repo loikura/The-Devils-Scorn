@@ -11,6 +11,9 @@ func expect(ok: bool, message: String) -> void:
 		push_error(message)
 
 func press_action(journey, action: String) -> bool:
+	if journey.game.stage == journey.Run.Stage.ROAD and not action.begins_with("speak:"):
+		var stop: String = ["gate","altar","boss"][journey.game.road.progress]
+		walk_to(journey, stop)
 	var caption: String = journey.game.options().get(action, "")
 	for button in journey.box.find_children("*", "Button", true, false):
 		if not caption.is_empty() and button.text == caption:
@@ -18,6 +21,23 @@ func press_action(journey, action: String) -> bool:
 			return true
 	expect(false, "Missing action button: " + action)
 	return false
+
+func walk_to(journey, stop: String) -> void:
+	var map
+	for node in journey.box.get_children():
+		if node.get_script() == journey.RoadView: map = node
+	if map == null:
+		expect(false, "Missing side-scrolling exploration view")
+		return
+	map.destination = journey.game.road.STOPS[stop]
+	for frame in 540:
+		map._process(1.0/60.0)
+		if map.destination < 0: break
+	expect(journey.game.road.nearby() == stop, "walk to " + stop)
+	var key := InputEventKey.new()
+	key.keycode = KEY_E
+	key.pressed = true
+	map._input(key)
 
 func verify() -> void:
 	var path: String = ProjectSettings.get_setting("application/run/main_scene")
@@ -28,7 +48,17 @@ func verify() -> void:
 	current_scene.get_node("Menu/StartGame").pressed.emit()
 	await scene_changed
 	var journey = current_scene
-	expect(journey.game.stage == journey.Run.Stage.GATE, "Expected a fresh run at the gate")
+	expect(journey.game.stage == journey.Run.Stage.ROAD, "Title opens the exploration map")
+	walk_to(journey,"cart")
+	press_action(journey,"trade")
+	press_action(journey,"speak:sheriff")
+	for node in journey.box.get_children():
+		if node.get_script() == journey.Surface:
+			var payload := {"board":node.get_instance_id(),"action":"badge"}
+			expect(not node._can_drop_data(Vector2(80,12),payload),"only table accepts a prop")
+			node._drop_data(Vector2(80,96),payload)
+			break
+	expect(journey.game.stage == journey.Run.Stage.ROAD and journey.game.Road.KEY in journey.game.members.sheriff.items, "badge drop settles and returns to the road")
 	journey.game = journey.Run.new(42)
 	journey.draw_screen()
 	if press_action(journey, "wager_1") and press_action(journey, "take_0") and press_action(journey, "cards"):
@@ -53,11 +83,11 @@ func verify() -> void:
 	journey.new_run()
 	for action in ["sign","paradise","inspect","consent","pick_0"]:
 		if not press_action(journey, action): break
-	expect(journey.game.stage == journey.Run.Stage.BOSS, "Paradise choice reaches the boss")
+	expect(journey.game.stage == journey.Run.Stage.ROAD and journey.game.road.progress == 2, "Paradise opens the road to the boss")
 	journey.new_run()
 	for action in ["sign","notary","decline"]:
 		if not press_action(journey, action): break
-	expect(journey.game.stage == journey.Run.Stage.BOSS, "Notary refusal reaches the boss")
+	expect(journey.game.stage == journey.Run.Stage.ROAD and journey.game.road.progress == 2, "Notary refusal opens the boss road")
 	for gift in ["take_left_hand", "take_future"]:
 		journey.new_run()
 		for action in ["sign", gift, "wager_3", "take_0", "cards"]:
