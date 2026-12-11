@@ -39,6 +39,11 @@ func walk_to(journey, stop: String) -> void:
 	key.pressed = true
 	map._input(key)
 
+func legacy_fixture(journey) -> void:
+	journey.game = journey.Run.new(42)
+	journey.game.choose("start_road")
+	journey.draw_screen()
+
 func verify() -> void:
 	# This fixture drives Chinese captions and the default E key, independently of the player's saved profile.
 	var prefs = root.get_node("Preferences")
@@ -52,7 +57,14 @@ func verify() -> void:
 	current_scene.get_node("Menu/StartGame").pressed.emit()
 	await scene_changed
 	var journey = current_scene
-	expect(journey.game.stage == journey.Run.Stage.ROAD, "Title opens the exploration map")
+	expect(journey.game.stage == journey.Run.Stage.ORIGIN and journey.game.members.is_empty(), "Title requires an origin")
+	journey.preview_role("sheriff")
+	for b in journey.box.find_children("*","Button",true,false):
+		if b.text == "以此身份独自出发":
+			b.pressed.emit()
+			break
+	expect(journey.game.stage == journey.Run.Stage.ROAD and journey.game.members.keys() == ["sheriff"], "selected sheriff starts alone")
+	legacy_fixture(journey)
 	walk_to(journey,"cart")
 	press_action(journey,"trade")
 	press_action(journey,"speak:sheriff")
@@ -73,27 +85,27 @@ func verify() -> void:
 			expect(view.round == 2 and view.scores == [0, 0], "Skip must advance the table without a point")
 			expect(view.passes[0] == 0 and view.hand.size() == 5, "A skip spends one pass and one card")
 			expect(journey.game.options().has("take_0"), "Round two must offer items again")
-	journey.new_run()
+	legacy_fixture(journey)
 	if press_action(journey, "sign") and press_action(journey, "take_glass") and press_action(journey, "wager_3"):
 		if press_action(journey, "take_0") and press_action(journey, "cards") and press_action(journey, "glass"):
 			press_action(journey, "own_0")
 			press_action(journey, "back_0")
 			press_action(journey, "flip")
 			expect(not journey.game.options().has("glass"), "Hourglass must be spent in the playable UI")
-	journey.new_run()
+	legacy_fixture(journey)
 	for action in ["sign","leave","battle","line:scavenger,sheriff,thief","equip:scavenger:bell","begin","basic:all"]:
 		if not press_action(journey, action): break
 	expect(journey.game.battle != null and journey.game.battle.ap == 2, "Front-row bell attack spends one of three AP")
-	journey.new_run()
+	legacy_fixture(journey)
 	for action in ["sign","paradise","inspect","consent","pick_0"]:
 		if not press_action(journey, action): break
 	expect(journey.game.stage == journey.Run.Stage.ROAD and journey.game.road.progress == 2, "Paradise opens the road to the boss")
-	journey.new_run()
+	legacy_fixture(journey)
 	for action in ["sign","notary","decline"]:
 		if not press_action(journey, action): break
 	expect(journey.game.stage == journey.Run.Stage.ROAD and journey.game.road.progress == 2, "Notary refusal opens the boss road")
 	for gift in ["take_left_hand", "take_future"]:
-		journey.new_run()
+		legacy_fixture(journey)
 		for action in ["sign", gift, "wager_3", "take_0", "cards"]:
 			if not press_action(journey, action): break
 		if gift == "take_left_hand":

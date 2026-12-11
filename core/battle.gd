@@ -1,6 +1,9 @@
 extends RefCounted
 ## A three-slot boss encounter. options()/choose() are the only UI command boundary.
+const Curses = preload("res://core/curses.gd")
+const Characters = preload("res://core/characters.gd")
 const WEAPONS := {
+	"unarmed":["徒手","front",2],
 	"sword": ["刀剑", "front", 3],
 	"hammer": ["锤钝", "front", 3],
 	"dagger": ["匕首", "mirror", 4],
@@ -25,6 +28,9 @@ const RULES_VERSION := 6
 const TACTICS := {
 	"sheriff": ["summon", "disarm", "warrant"],
 	"thief": ["steal_guard", "sidestep", "frame"],
+	"pacifist":["disarm","sidestep","steal_guard"], "judge":["summon","disarm","warrant"],
+	"patient":["steal_guard","sidestep","frame"], "swindler":["frame","sidestep","steal_guard"],
+	"smuggler":["disarm","frame","steal_guard"],
 }
 const TACTIC_INFO := {
 	"summon": ["传唤令", 1, "拉到敌方最前排"],
@@ -36,6 +42,7 @@ const TACTIC_INFO := {
 }
 # name, cost, target, flat damage (where applicable).
 const MOVES := {
+	"plague":[["瘟云",2,"all",3],["疫潮",3,"all",4],["灰雨",5,"all",6]],
 	"scavenger": [STONE,["砸阵",3,"front",9],["横扫",5,"all",6]],
 	"sheriff": [["点名",2,"any",3],["压阵",4,"middle",12],["追缉",4,"any",11]],
 	"thief": [["飞掷",2,"any",3],["背刺",3,"rear",9],["截杀",5,"mirror",15]],
@@ -43,6 +50,7 @@ const MOVES := {
 
 enum Phase { SETUP, ACTIVE, DONE }
 var phase := Phase.SETUP
+var warrant_issuer := "sheriff"
 var roster: Dictionary
 var leader: String
 var stolen: bool
@@ -69,7 +77,7 @@ func _init(party: Dictionary, core: String, has_hook: bool, random: RandomNumber
 	stolen = has_hook
 	rng = random
 	for id in roster:
-		weapons[id] = LOADOUTS[id][0]
+		weapons[id] = Characters.weapon(roster[id]) if roster[id].has("gear") else LOADOUTS[id][0]
 
 func formations() -> Array:
 	var ids := roster.keys()
@@ -119,8 +127,10 @@ func start() -> void:
 		_new_unit(id, person.name, 0, weapons[id], person.get("max_hp", 28), person.get("initiative", 0))
 		var unit: Dictionary = units[id]
 		var equipment: Array = person.get("items", [])
+		if afflicted(id,"暴怒"): unit.wrath = true
 		unit.hp = clampi(person.get("hp", unit.max_hp), 1, unit.max_hp)
 		unit.supplies += equipment.count("备用止血包")
+		if person.has("gear"): equipment = [person.gear.accessory]
 		unit.attack_bonus = maxi(0, int(person.get("attack_bonus", 0))) + equipment.count("磨刀石")
 		unit.guard_bonus = equipment.count("铁扣腕带")
 		unit.heal_bonus = equipment.count("苦艾药膏") * 2
@@ -182,7 +192,7 @@ func _next_actor() -> void:
 		unit.guard = 0
 		unit.hits = 0
 		if unit.toxin > 0:
-			unit.hp = maxi(0, int(unit.hp) - int(unit.toxin))
+			unit.hp = maxi(0, int(unit.hp) - int(unit.toxin) * (2 if afflicted(turn,"暴怒") else 1))
 			unit.toxin = 0
 			if unit.hp == 0 and turn == wanted: wanted = ""
 			if _finished(): return
@@ -218,7 +228,7 @@ func _enemy_turn() -> void:
 			actor.guard += 3 * ap
 			ap = 0
 			break
-		var available := targets(turn, range_id)
+		var available := targets(turn, range_id).duplicate()
 		if available.is_empty():
 			actor.guard += 3
 			ap = 0
@@ -231,6 +241,8 @@ func _enemy_turn() -> void:
 			actor.guard += 3
 			ap -= 1
 			continue
+		for id in available.duplicate():
+			if afflicted(id,"色欲"): available.append(id)
 		var victim: String = available[rng.randi_range(0, available.size()-1)]
 		_attack("basic", victim)
 		_finished()
@@ -249,6 +261,9 @@ func _ally_ahead(actor := "") -> String:
 		if units[id].hp > 0:
 			nearest = id
 	return nearest
+
+func afflicted(id: String, sin_name: String) -> bool:
+	return roster.has(id) and Curses.has(roster[id],sin_name)
 
 func _weapon_power() -> int:
 	var user: Dictionary = units[turn]
@@ -270,12 +285,14 @@ func _hit(target: String, damage: int) -> void:
 	if target == wanted:
 		if victim.hp == 0:
 			wanted = ""
-		elif lost > 0 and attacker.side == 0 and turn != "sheriff":
+		elif lost > 0 and attacker.side == 0 and turn != warrant_issuer:
 			wanted = ""
 			journal.append("%s领赏追击。" % attacker.name)
 			_apply_damage(victim, _weapon_power())
 
 func _apply_damage(victim: Dictionary, damage: int) -> int:
+	if afflicted(turn,"暴怒"): damage *= 2
+	if victim.get("wrath",false): damage *= 2
 	var absorbed := mini(victim.guard, damage)
 	victim.guard -= absorbed
 	var lost := mini(victim.hp, damage - absorbed)
@@ -296,7 +313,7 @@ func _attack(move: String, target: String) -> void:
 	if move == "skill0" and turn == "scavenger" and rules_version >= 5:
 		var blocker := _ally_ahead()
 		var power := _stone_damage(target == living(1).back())
-		if blocker != "" and rng.randi_range(0, 99) < STONE_MISFIRE_PERCENT:
+		if blocker != "" and rng.randi_range(0, 99) < STONE_MISFIRE_PERCENT + (Curses.ENVY_STRAY_PERCENT if afflicted(turn,"嫉妒") else 0):
 			target = blocker
 		_hit(target, power)
 		return
@@ -311,11 +328,21 @@ func _attack(move: String, target: String) -> void:
 		if turn == "boss" and stolen: damage -= 2
 		user.hits += 1
 	var affected := targets(turn, reach) if reach == "all" else [target]
+	if turn != "plague" and afflicted(turn,"嫉妒"):
+		var allies := living(0)
+		allies.erase(turn)
+		if not allies.is_empty() and rng.randi_range(1,100) <= Curses.ENVY_STRAY_PERCENT:
+			if reach == "all": affected.append(allies[0])
+			else: affected = [allies[0]]
+	if turn == "plague":
+		affected = living(1) + living(0)
+		affected.erase(turn)
 	for victim in affected:
 		var enemy: Dictionary = units[victim]
 		if basic and weapon == "hammer": enemy.guard = maxi(0, int(enemy.guard) - 3)
 		_hit(victim, damage)
-		if basic and weapon == "poison": enemy.toxin = mini(6, int(enemy.toxin) + 2)
+		if basic and weapon == "poison" and not (enemy.side == user.side and roster.get(victim,{}).get("envy_pact",false)):
+			enemy.toxin = mini(6, int(enemy.toxin) + (4 if afflicted(turn,"暴怒") else 2))
 
 func _tactic_options(out: Dictionary) -> void:
 	var enemies := living(1)
@@ -353,7 +380,9 @@ func _use_tactic(index: int, target: String) -> void:
 			lines[1].erase(target)
 			lines[1].push_front(target)
 		"disarm": victim["disarmed"] = true
-		"warrant": wanted = target
+		"warrant":
+			wanted = target
+			warrant_issuer = turn
 		"steal_guard":
 			units[turn].guard += victim.guard
 			victim.guard = 0
@@ -383,7 +412,7 @@ func _skill_options(out: Dictionary) -> void:
 		if turn == "scavenger" and i == 0 and rules_version >= 5:
 			if ap >= int(STONE[1]):
 				var blocker := _ally_ahead()
-				var risk := "投路畅通" if blocker == "" else "%d%% 误中%s" % [STONE_MISFIRE_PERCENT, units[blocker].name]
+				var risk := "投路畅通" if blocker == "" else "%d%% 误中%s" % [STONE_MISFIRE_PERCENT + (Curses.ENVY_STRAY_PERCENT if afflicted(turn,"嫉妒") else 0), units[blocker].name]
 				if blocker != "" and roster[blocker].get("envy_pact", false):
 					risk += "（嫉妒免伤）"
 				var enemies := living(1)
@@ -402,7 +431,7 @@ func options() -> Dictionary:
 				names.append("%s（%d点）" % [roster[order[i]].name, position_ap(i, order.size())])
 			out["line:" + ",".join(order)] = "阵位　" + " → ".join(names)
 		for id in roster:
-			var choices: Array = LOADOUTS[id].duplicate()
+			var choices: Array = [] if roster[id].has("gear") else LOADOUTS[id].duplicate()
 			if stolen: choices.append("hook")
 			for weapon in choices:
 				if weapons[id] != weapon:
@@ -418,6 +447,8 @@ func options() -> Dictionary:
 	_skill_options(out)
 	out["defend"] = "防御（1 点，获得 %d 护盾）" % (3 + user.guard_bonus)
 	if user.supplies > 0 and user.hp < user.max_hp: out["heal"] = "使用止血包（1 点，回复 %d）" % (6 + user.heal_bonus)
+	if "干粮" in roster[turn].get("items",[]) and user.hp < user.max_hp:
+		out["eat"] = "吃一份干粮（1 点，%s）" % ("回复全部生命" if afflicted(turn,"暴食") else "回复 4 生命")
 	out["end_turn"] = "收手（剩 %d 点）" % ap
 	if weapon == "shield" and ap >= 2: out["end_turn"] += " · 架盾 +7"
 	out["escape"] = "尝试撤离（结束本次行动）"
@@ -433,12 +464,25 @@ func choose(action: String) -> bool:
 				# A stolen hook is one physical weapon. Transfer it when another ally equips it.
 				if args[2] == "hook":
 					for id in weapons:
-						if weapons[id] == "hook": weapons[id] = LOADOUTS[id][0]
+						if weapons[id] == "hook": weapons[id] = Characters.weapon(roster[id]) if roster[id].has("gear") else LOADOUTS[id][0]
 				weapons[args[1]] = args[2]
 			"begin": start()
 		return true
 	var unit: Dictionary = units[turn]
+	if args[0] != "end_turn" and afflicted(turn,"怠惰") and rng.randi_range(1,100) <= Curses.SLOTH_MISS_PERCENT:
+		var spent := ap if args[0] == "escape" else 1
+		if args[0].begins_with("skill"):
+			var index := int(args[0].right(1))
+			spent = TACTIC_INFO[TACTICS[turn][index]][1] if TACTICS.has(turn) else _skill(index)[1]
+		ap = maxi(0,ap-spent)
+		journal.append("%s因怠惰未能行动，消耗 %d 点。" % [unit.name,spent])
+		if ap == 0: _next_actor()
+		return true
 	match args[0]:
+		"eat":
+			roster[turn].items.erase("干粮")
+			unit.hp = unit.max_hp if afflicted(turn,"暴食") else mini(unit.max_hp,unit.hp+4)
+			ap -= 1
 		"end_turn":
 			if unit.weapon == "shield" and ap >= 2:
 				unit.guard += 7
@@ -455,7 +499,7 @@ func choose(action: String) -> bool:
 			unit.supplies -= 1
 			ap -= 1
 		"escape":
-			roster[turn].fear = mini(100, int(roster[turn].fear) + 5)
+			if turn != "patient" and not afflicted(turn,"怠惰"): roster[turn].fear = mini(100, int(roster[turn].fear) + 5)
 			ap = 0
 			if rng.randi_range(0, 1) == 0:
 				result = "escape"

@@ -1,6 +1,14 @@
 extends RefCounted
 ## One seeded run. The UI submits only actions returned by options().
-enum Stage { GATE, ALTAR, BOSS, SELECT_FIGHTER, SUCCESSION, END, TABLE, BATTLE, WAYPOINT, ROAD, CART }
+enum Stage { GATE, ALTAR, BOSS, SELECT_FIGHTER, SUCCESSION, END, TABLE, BATTLE, WAYPOINT, ROAD, CART, ORIGIN, SPOILS, PURCHASE }
+const Curses = preload("res://core/curses.gd")
+var buyer := ""
+var vendor := ""
+var after_purchase := Stage.ROAD
+const Characters = preload("res://core/characters.gd")
+var origin_id := ""
+var spared := false
+var prize_actor := ""
 const Road = preload("res://core/road.gd")
 var road: Road
 var wager_actor := ""
@@ -24,7 +32,7 @@ const DEFINITIONS := {
 	Stage.ALTAR: Encounters.ALTAR,
 	Stage.BOSS: Encounters.BOSS,
 }
-const REPLAY_VERSION := 7
+const REPLAY_VERSION := 8
 # Interim tuning for the existing death/loot prototype until a damage rule is chosen.
 const ITEM_BREAK_PERCENT := 30
 
@@ -77,6 +85,14 @@ func meets_requirement(requirement: String) -> bool:
 	return false
 
 func can_choose(action: String) -> bool:
+	if action == "deceive_devil": return stage == Stage.ALTAR and leader == "swindler" and not remaining_gifts().is_empty()
+	if action == "pick_origin": return rules_version >= 8 and history.is_empty() and stage == Stage.GATE
+	if stage == Stage.ORIGIN: return action.begins_with("origin:") and Characters.ORIGINS.has(action.trim_prefix("origin:"))
+	if action.begins_with("wear:") or action.begins_with("remove:"):
+		var args := action.split(":")
+		return can_equip() and args.size() >= 3 and action in Characters.equipment_actions(members,args[1])
+	if stage == Stage.PURCHASE: return purchase_options().has(action)
+	if stage == Stage.SPOILS: return prize_options().has(action)
 	if action == "start_road":
 		return rules_version >= 7 and stage == Stage.GATE and history.is_empty()
 	if road and stage in [Stage.CART, Stage.ROAD, Stage.GATE, Stage.BOSS]:
@@ -97,11 +113,22 @@ func can_choose(action: String) -> bool:
 	var definition: Dictionary = DEFINITIONS[stage]
 	if stage == Stage.ALTAR and action.begins_with("envy:"):
 		return rules_version >= 5 and members.has(action.trim_prefix("envy:"))
-	if not definition.has(action):
+	if not definition.has(action) or forbids(action):
 		return false
 	return meets_requirement(definition[action][1])
 
+func forbids(action: String) -> bool:
+	if origin_id.is_empty(): return false
+	var who: String = road.speaker if stage in [Stage.GATE,Stage.BOSS] else leader
+	return who == "judge" and (action.begins_with("wager_") or action == "steal_hook")
+
 func options() -> Dictionary:
+	if stage == Stage.ORIGIN:
+		var roles := {}
+		for id in Characters.ORIGINS: roles["origin:" + id] = Characters.ORIGINS[id][0]
+		return roles
+	if stage == Stage.PURCHASE: return purchase_options()
+	if stage == Stage.SPOILS: return prize_options()
 	if stage == Stage.WAYPOINT:
 		return waypoint.options()
 	if stage == Stage.BATTLE:
@@ -112,11 +139,12 @@ func options() -> Dictionary:
 	if DEFINITIONS.has(stage):
 		var definition: Dictionary = DEFINITIONS[stage]
 		for id in definition:
-			if meets_requirement(definition[id][1]):
+			if not forbids(id) and meets_requirement(definition[id][1]):
 				actions[id] = definition[id][0]
+		if stage == Stage.ALTAR and leader == "swindler" and not remaining_gifts().is_empty(): actions["deceive_devil"] = "骗取一件恶魔礼物（失败将被献祭）"
 		if stage == Stage.ALTAR and rules_version >= 5:
 			for id in members:
-				actions["envy:" + id] = "让%s试签嫉妒契约（免受队友伤害，前往终点）" % members[id].name
+				actions["envy:" + id] = ("让%s试签嫉妒契约（免受队友伤害，前往终点）" if origin_id.is_empty() else "让%s签下嫉妒（免友伤，自己更易误伤队友）") % members[id].name
 		if road and stage in [Stage.GATE,Stage.BOSS]:
 			if road.refuses():
 				actions.clear()
@@ -145,6 +173,11 @@ func has_skill(skill: String) -> bool:
 func choose(action: String) -> bool:
 	var accepted := _choose(action)
 	if accepted and road:
+		if not origin_id.is_empty():
+			if action.begins_with("visit:"):
+				start_purchases(action.trim_prefix("visit:"))
+			elif action in ["paradise","notary"]: start_purchases(action)
+			elif stage == Stage.PURCHASE: next_purchase()
 		if not members.has(road.speaker): road.speaker = leader
 		if (stage == Stage.ALTAR and road.progress == 0) or (stage == Stage.BOSS and road.progress == 1):
 			road.progress += 1
@@ -152,6 +185,47 @@ func choose(action: String) -> bool:
 	return accepted
 
 func _choose(action: String) -> bool:
+	if action == "pick_origin" or stage == Stage.ORIGIN:
+		if not can_choose(action): return false
+		history.append(action)
+		if action == "pick_origin":
+			members.clear()
+			leader = ""
+			stage = Stage.ORIGIN
+		else:
+			origin_id = action.trim_prefix("origin:")
+			leader = origin_id
+			members[leader] = Characters.make(leader,rng)
+			road = Road.new()
+			road.has_inn = true
+			road.stock.append("干粮")
+			road.speaker = leader
+			stage = Stage.ROAD
+		return true
+	if action.begins_with("wear:") or action.begins_with("remove:"):
+		if not can_equip() or not Characters.equip(action,members): return false
+		if battle:
+			var changed_id: String = action.split(":")[1]
+			battle.weapons[changed_id] = Characters.weapon(members[changed_id])
+		history.append(action)
+		return true
+	if stage == Stage.PURCHASE:
+		if not can_choose(action): return false
+		history.append(action)
+		var goods := vendor_stock().duplicate() if action == "purchase_all" else [action.trim_prefix("purchase:")]
+		if Curses.has(members[buyer],"色欲"):
+			members[buyer].hp -= Curses.BLOOD_PRICE
+		else: coins -= goods.size() * purchase_cost()
+		receive(buyer,goods)
+		if vendor == "cart":
+			for item in goods: road.stock.erase(item)
+		road.obligations_paid[vendor + ":" + buyer] = true
+		return true
+	if stage == Stage.SPOILS:
+		if not can_choose(action): return false
+		history.append(action)
+		take_prize(action)
+		return true
 	if action == "start_road":
 		if not can_choose(action): return false
 		road = Road.new()
@@ -162,6 +236,7 @@ func _choose(action: String) -> bool:
 		return true
 	if road and stage in [Stage.ROAD,Stage.CART,Stage.GATE,Stage.BOSS] and road.choices(self).has(action):
 		history.append(action)
+		if action in ["intimidate","side_gate"] and (action == "intimidate" or Road.TIP in members[road.speaker].items) and not pay_blood(road.speaker): return true
 		road.act(action, self)
 		return true
 	if stage == Stage.WAYPOINT:
@@ -187,14 +262,28 @@ func _choose(action: String) -> bool:
 	if not can_choose(action):
 		return false
 	history.append(action)
+	if road and action in ["sign","write"] and not pay_blood(road.speaker): return true
+	if action == "deceive_devil":
+		var person: Dictionary = members[leader]
+		var times: int = person.get("cons",0)
+		person.cons = times+1
+		if times > 0 and rng.randi_range(1,100) <= mini(95,times*30):
+			lose_member(leader,Stage.ALTAR)
+		else:
+			var gifts := remaining_gifts()
+			var gift: String = gifts[rng.randi_range(0,gifts.size()-1)]
+			give_gift(leader,gift)
+			events.append("你骗到了%s，没有签约。" % gift)
+		return true
 	if stage == Stage.ALTAR and action.begins_with("envy:"):
 		var signer: Dictionary = members[action.trim_prefix("envy:")]
-		signer["envy_pact"] = true
+		if origin_id.is_empty(): signer["envy_pact"] = true
+		else: Curses.bind(self,action.trim_prefix("envy:"),"嫉妒")
 		events.append("%s签下嫉妒契约，免受队友伤害。" % signer.name)
 		stage = Stage.BOSS
 		return true
 	if action in ["paradise", "notary"]:
-		waypoint = Waypoint.new(action == "notary", rng, members[leader].items)
+		waypoint = Waypoint.new(action == "notary", rng, members[leader].items, 20 if leader == "pacifist" else 40, not origin_id.is_empty())
 		stage = Stage.WAYPOINT
 		return true
 	if action == "battle":
@@ -218,6 +307,7 @@ func _choose(action: String) -> bool:
 				events.append("碎石划伤了队员。你拾起 12 金币，绕过岗哨。")
 			else:
 				if action == "write":
+					if not origin_id.is_empty(): road.spend_patience(self)
 					members[road.speaker if road else leader].items.erase("纸")
 				events.append("守卫盖上了无声的印章。你直接通过岗哨。")
 				stage = Stage.ALTAR
@@ -247,16 +337,133 @@ func _choose(action: String) -> bool:
 				start_duel(action)
 		Stage.SUCCESSION:
 			leader = action
-			members[leader].items.append_array(salvage)
+			if resume_stage == Stage.SPOILS: prize_actor = leader
+			receive(leader,salvage)
 			salvage.clear()
 			events.append("%s接过了队伍和遗物。" % members[leader].name)
 			stage = resume_stage
 	return true
 
+func remaining_gifts() -> Array:
+	var left := []
+	for item in Items.GIFTS:
+		if not Items.owns(members[leader].items,item): left.append(item)
+	return left
+
 func give_gift(id: String, item: String) -> void:
 	if item == "沙漏": item = Items.GLASS
 	if item in Items.GIFTS and not Items.owns(members[id].items, item):
 		members[id].items.append(item)
+
+func can_equip() -> bool:
+	return not origin_id.is_empty() and (stage in [Stage.ROAD,Stage.GATE,Stage.CART,Stage.ALTAR,Stage.BOSS] or (stage == Stage.BATTLE and battle.phase == Battle.Phase.SETUP))
+
+func receive(id: String, things: Array) -> void:
+	members[id].items.append_array(things)
+	Characters.learn(members[id])
+
+func vendor_stock() -> Array:
+	return road.stock if vendor == "cart" and not road.stock.is_empty() else ["干粮","备用止血包"]
+
+func purchase_cost() -> int:
+	return 9 if vendor == "cart" else 5
+
+func purchase_options() -> Dictionary:
+	var out := {}
+	var goods := vendor_stock()
+	for item in goods:
+		var cost := purchase_cost()
+		if Curses.has(members[buyer],"色欲"):
+			if members[buyer].hp > Curses.BLOOD_PRICE: out["purchase:" + item] = "以 %d 生命购买%s" % [Curses.BLOOD_PRICE,item]
+		elif cost <= coins: out["purchase:" + item] = "购买%s（%d 金币）" % [item,cost]
+	if goods.size() > 1 and not out.is_empty():
+		var total := goods.size()*purchase_cost()
+		if Curses.has(members[buyer],"色欲"): out.purchase_all = "以 %d 生命买下全部 %d 件" % [Curses.BLOOD_PRICE,goods.size()]
+		elif coins >= total: out.purchase_all = "买下全部 %d 件（%d 金币）" % [goods.size(),total]
+	return out
+
+func start_purchases(npc_id: String) -> void:
+	vendor = npc_id
+	after_purchase = stage
+	next_purchase()
+
+func next_purchase() -> void:
+	for id in members.keys():
+		var person: Dictionary = members[id]
+		var arrival: String = vendor + ":" + id
+		if Curses.has(person,"暴食") and not road.meal_stops.has(arrival):
+			road.meal_stops[arrival] = true
+			person.meal_due -= 1
+			if person.meal_due == 0:
+				if "干粮" in person.items:
+					person.items.erase("干粮")
+					person.meal_due = Curses.MEAL_INTERVAL
+					events.append("%s吃掉口粮，仅抵消饥饿。" % person.name)
+				else:
+					events.append("%s缺粮饿死。" % person.name)
+					stage = Stage.PURCHASE
+					lose_member(id,Stage.PURCHASE)
+					if stage != Stage.PURCHASE: return
+					continue
+		if vendor not in ["cart","gate","boss","notary","paradise","inn"]: continue
+		if not Curses.has(person,"贪婪") or road.obligations_paid.has(arrival): continue
+		buyer = id
+		stage = Stage.PURCHASE
+		if not purchase_options().is_empty(): return
+		events.append("%s买不起货物，贪婪收走了性命。" % members[id].name)
+		lose_member(id,Stage.PURCHASE)
+		if stage != Stage.PURCHASE: return
+	buyer = ""
+	stage = after_purchase
+	if vendor in ["gate","boss"] or (vendor == "cart" and road.angry): demand_battle(vendor)
+
+func demand_battle(place: String) -> void:
+	for person in members.values():
+		if Curses.has(person,"傲慢"):
+			events.append("对手发出战斗邀请，%s的傲慢迫使队伍应战。" % person.name)
+			start_battle(false)
+			battle.cart_fight = place == "cart"
+			battle.gate_fight = place == "gate"
+			battle.enraged = road.angry
+			return
+
+func pay_blood(id: String) -> bool:
+	var person: Dictionary = members[id]
+	if not Curses.has(person,"色欲"): return true
+	if person.hp <= Curses.BLOOD_PRICE:
+		events.append("%s无法支付色欲的生命代价。" % person.name)
+		lose_member(id,Stage.ROAD)
+		return false
+	person.hp -= Curses.BLOOD_PRICE
+	events.append("%s付出 %d 生命。" % [person.name,Curses.BLOOD_PRICE])
+	return true
+
+func prize_options() -> Dictionary:
+	var out := {}
+	if spared:
+		out["finish_foe"] = "杀死走私犯，取走全部余货"
+		out["spare_foe"] = "放他一条生路，索取一项回报"
+		return out
+	for item in road.stock: out["prize:" + item] = "选取一件：" + item
+	if Road.TIP not in members[prize_actor].items: out["prize_tip"] = "索取岗哨交班暗号"
+	if leader != "patient" and members.size() < 3 and not members.has("smuggler"): out["prize_recruit"] = "邀请走私犯入队"
+	out["prize_leave"] = "不取回报，离开"
+	return out
+
+func take_prize(action: String) -> void:
+	if action == "spare_foe":
+		spared = false
+		return
+	if action == "finish_foe": road.collect(self,prize_actor)
+	elif action == "prize_tip": receive(prize_actor,[Road.TIP])
+	elif action == "prize_recruit": members.smuggler = Characters.make("smuggler",rng)
+	elif action.begins_with("prize:"):
+		var item := action.trim_prefix("prize:")
+		road.stock.erase(item)
+		receive(prize_actor,[item])
+	road.closed = "货车遭遇结束"
+	spared = false
+	stage = Stage.ROAD
 
 func start_table(target: String, difficulty: int, actor: String) -> void:
 	wager_actor = actor
@@ -273,6 +480,7 @@ func wager_is_fatal() -> bool:
 func settle_wager() -> void:
 	if not table.note.is_empty():
 		events.append(table.note)
+	if table.won: pride_reward(wager_actor)
 	if not table.won and (wager_target == "demon" or wager_is_fatal()):
 		finish("恶魔收走全队灵魂。" if wager_target == "demon" else "赌局落败，契约生效。")
 	elif table.won and wager_target == "demon":
@@ -282,6 +490,14 @@ func settle_wager() -> void:
 			members[wager_actor].burdens.erase("致命赌约")
 		events.append("恶魔交出礼物，烧掉了你的赌约。")
 		stage = Stage.BOSS
+	elif wager_target == "cart_prize":
+		if table.won:
+			prize_actor = wager_actor
+			spared = false
+			stage = Stage.SPOILS
+		else:
+			pay_theft_penalty()
+			stage = Stage.ROAD
 	elif wager_target in ["cart_key", "cart_bluff"]:
 		if not table.won:
 			pay_theft_penalty()
@@ -318,11 +534,16 @@ func settle_wager() -> void:
 			stage = Stage.ALTAR if wager_source == Stage.GATE else Stage.BOSS
 	table = null
 
+func pride_reward(id: String) -> void:
+	if not members.has(id) or not Curses.has(members[id],"傲慢"): return
+	for i in 2: receive(id,[Characters.RANDOM_POOL[rng.randi_range(0,Characters.RANDOM_POOL.size()-1)]])
+	events.append("傲慢使%s额外获得了两件道具。" % members[id].name)
+
 func pay_theft_penalty() -> void:
 	var person: Dictionary = members[wager_actor if members.has(wager_actor) else leader]
 	var paid := mini(coins, Table.charge(25, table.penalty_percent))
 	var delta := Table.charge(5, table.penalty_percent)
-	var fear_gain := mini(100 - int(person.fear), delta)
+	var fear_gain := 0 if person.get("origin","") == "patient" else mini(100 - int(person.fear), delta)
 	var pride_loss := mini(int(person.pride), delta)
 	coins -= paid
 	person.fear += fear_gain
@@ -346,6 +567,8 @@ func settle_battle() -> void:
 		collect_loot(id)
 		leader_fell = leader_fell or id == leader
 	battle = null
+	if outcome == "victory":
+		for id in members: pride_reward(id)
 	if outcome == "defeat":
 		salvage.clear()
 		finish("全队在路上阵亡。" if at_cart or at_gate else "全队在首领战中阵亡。")
@@ -353,25 +576,30 @@ func settle_battle() -> void:
 	if at_cart or at_gate:
 		if outcome == "victory" and at_gate:
 			road.progress = 1
-		if outcome == "victory" and at_cart:
+		var next := Stage.ROAD
+		if outcome == "victory" and at_cart and not origin_id.is_empty():
+			spared = true
+			prize_actor = leader
+			next = Stage.SPOILS
+		elif outcome == "victory" and at_cart:
 			road.closed = "走私犯已被击败"
 			salvage.append_array(road.stock)
 			road.stock.clear()
 		events.append("战斗结束，你重新踏上驿道。")
 		if leader_fell:
-			resume_stage = Stage.ROAD
+			resume_stage = next
 			stage = Stage.SUCCESSION
 		else:
-			members[leader].items.append_array(salvage)
+			receive(leader,salvage)
 			salvage.clear()
-			stage = Stage.ROAD
+			stage = next
 		return
 	ending = "战胜守门首领，通关。" if outcome == "victory" else "队伍撤离了终点。"
 	if leader_fell:
 		resume_stage = Stage.END
 		stage = Stage.SUCCESSION
 	else:
-		members[leader].items.append_array(salvage)
+		receive(leader,salvage)
 		salvage.clear()
 		finish(ending)
 
@@ -395,7 +623,7 @@ func lose_member(id: String, destination: int) -> void:
 		resume_stage = destination
 		stage = Stage.SUCCESSION
 	else:
-		members[leader].items.append_array(salvage)
+		receive(leader,salvage)
 		salvage.clear()
 		stage = destination
 

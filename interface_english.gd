@@ -1,6 +1,9 @@
 extends RefCounted
 ## UI copy only. Run data, item identifiers and replays retain their original values.
 const TEXT := {
+	"傲慢的警长":"Proud sheriff","和平主义者":"Pacifist","法官":"Judge","精神病人":"Silent loner","欺诈师":"Swindler","瘟疫使者":"Plague bearer",
+	"手语基础教学":"Sign language primer","驿站铜铃":"Waystation bell","驿站":"Waystation","干粮":"Rations","赌博 · 赢一项回报":"Wager for a reward",
+	"枪械":"Firearm","匕首":"Dagger","刀剑":"Sword","锤钝":"Hammer","盾牌":"Shield","毒药":"Poison","弓弩":"Bow","长柄":"Polearm","钩爪":"Hook","乐器·丧钟":"Death knell",
 	"开始游戏":"Start game", "设置":"Settings", "退出游戏":"Quit",
 	"借火驿道":"Ember Road", "遗落的行囊":"Lost pack", "走私货车":"Smuggler’s cart", "无声岗哨":"Silent checkpoint",
 	"岔路祭坛":"Wayside altar", "终点门楼":"Final gate", "极乐世界":"Paradise", "灰烬公证所":"Ashen Notary",

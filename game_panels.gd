@@ -60,6 +60,7 @@ func open_page(next: String) -> void:
 			var view := JourneyPages.new()
 			view.game = journey.game
 			view.section = page
+			view.changed.connect(journey.draw_screen)
 			view.size_flags_vertical = Control.SIZE_EXPAND_FILL
 			content.add_child(view)
 			button(prefs.t("返回游戏","Back to game"),close_page).grab_focus()
@@ -101,7 +102,7 @@ func _input(event: InputEvent) -> void:
 		if settings: settings.finish()
 		else: back()
 		return
-	if not journey or page in ["settings","leave"]: return
+	if not journey or journey.game.stage == journey.Run.Stage.ORIGIN or page in ["settings","leave"]: return
 	if event.ctrl_pressed or event.alt_pressed or event.shift_pressed or event.meta_pressed: return
 	for action in ["inventory","map","menu"]:
 		if not event.is_action_pressed("journey_" + action): continue

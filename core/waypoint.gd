@@ -15,6 +15,8 @@ const SINS := {
 const ASH_OFFERS := [
 	[Items.DIE, "致命赌约"], [Items.GLASS, "怠惰"], [Items.GLASS, "暴食"]
 ]
+const Curses = preload("res://core/curses.gd")
+var paired_curses := false
 var phase: Phase
 var title: String
 var fake := false
@@ -33,8 +35,9 @@ static func sample(pool: Array, count: int, random: RandomNumberGenerator) -> Ar
 	deck.resize(count)
 	return deck
 
-func _init(notary: bool, random: RandomNumberGenerator, belongings: Array) -> void:
+func _init(notary: bool, random: RandomNumberGenerator, belongings: Array, trap_percent := 40, paired := false) -> void:
 	rng = random
+	paired_curses = paired
 	if notary:
 		title = "灰烬公证所"
 		phase = Phase.NOTARY
@@ -46,7 +49,7 @@ func _init(notary: bool, random: RandomNumberGenerator, belongings: Array) -> vo
 	else:
 		title = "极乐世界"
 		phase = Phase.DOOR
-		fake = rng.randi_range(0, 99) < 40
+		fake = rng.randi_range(0, 99) < trap_percent
 		omen = rng.randi_range(0, 99) < (60 if fake else 20)
 
 func description() -> String:
@@ -74,10 +77,10 @@ func options() -> Dictionary:
 				var label: String
 				match phase:
 					Phase.REWARD: label = "%s（%s）" % [choices[i], REWARDS[choices[i]]]
-					Phase.TRAP: label = "%s（%s）" % [choices[i], SINS[choices[i]]]
+					Phase.TRAP: label = "%s（%s）" % [choices[i], (Curses.DESCRIPTIONS if paired_curses else SINS)[choices[i]]]
 					Phase.NOTARY:
 						var offer: Array = choices[i]
-						var price: String = SINS.get(offer[1], "赌局最终判负则旅程结束")
+						var price: String = (Curses.DESCRIPTIONS if paired_curses else SINS).get(offer[1], "赌局最终判负则旅程结束")
 						label = "%s · %s（%s）" % [offer[0], offer[1], price]
 				out["pick_%d" % i] = label
 			if phase == Phase.NOTARY: out["decline"] = "拒绝签约，继续前行"
@@ -109,11 +112,13 @@ func choose(action: String, game) -> bool:
 					person.items.append(pick)
 					game.events.append("全队痊愈，%s带走了%s。" % [person.name, pick])
 				Phase.TRAP:
-					_bind(person, pick)
-					game.events.append("%s签下%s：%s。" % [person.name, pick, SINS[pick]])
+					if paired_curses: Curses.bind(game,game.leader,pick)
+					else: _bind(person,pick)
+					game.events.append("%s签下%s：%s。" % [person.name, pick, (Curses.DESCRIPTIONS if paired_curses else SINS)[pick]])
 				Phase.NOTARY:
 					game.give_gift(game.leader, pick[0])
-					_bind(person, pick[1])
+					if paired_curses and Curses.DESCRIPTIONS.has(pick[1]): Curses.bind(game,game.leader,pick[1])
+					else: _bind(person, pick[1])
 					game.events.append("%s取得%s，签下%s。" % [person.name, pick[0], pick[1]])
 	phase = Phase.DONE
 	return true
@@ -123,7 +128,8 @@ func _bind(person: Dictionary, clause: String) -> void:
 	person.burdens.append(clause)
 	match clause:
 		"致命赌约": person.fatal_pact = true
-		"傲慢": person.pride = mini(100, person.pride + 30)
+		"傲慢":
+			if person.get("origin","") != "patient": person.pride = mini(100, person.pride + 30)
 		"嫉妒":
 			person.theft = maxi(0, int(person.get("theft", 0)) - 20)
 			person.hp = maxi(1, person.hp - 3)
@@ -132,4 +138,5 @@ func _bind(person: Dictionary, clause: String) -> void:
 		"暴食":
 			person.max_hp = maxi(1, person.max_hp - 6)
 			person.hp = mini(person.hp, person.max_hp)
-		"色欲": person.fear = mini(100, person.fear + 25)
+		"色欲":
+			if person.get("origin","") != "patient": person.fear = mini(100, person.fear + 25)

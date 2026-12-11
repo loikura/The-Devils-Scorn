@@ -86,13 +86,19 @@ func verify() -> void:
 	await scene_changed
 	var ui = current_scene
 	overlays = ui.panels
+	expect(ui.game.stage == ui.Run.Stage.ORIGIN,"starting a run requires choosing an origin")
+	ui.act("origin:thief")
 	var before: Dictionary = ui.game.replay_record()
 	tap(KEY_TAB)
 	expect(overlays.page.is_empty(),"old inventory key released")
 	tap(KEY_I)
-	expect(paused and overlays.page == "inventory" and has_text(overlays.content,"Paper"),"real key opens the correct bag")
-	click_text(overlays.content,"Sheriff")
-	expect(has_text(overlays.content,"Badge") and not has_text(overlays.content,"Paper"),"personal inventories are separate")
+	expect(paused and overlays.page == "inventory" and has_text(overlays.content,"Thief’s gloves"),"real key opens the correct bag")
+	expect(ui.game.members.size() == 1 and not has_text(overlays.content,"Badge"),"only the selected member has a bag")
+	click_text(overlays.content,"Remove Dagger")
+	expect(ui.game.members.thief.gear.weapon == "","Tab removes the actual equipped weapon")
+	click_text(overlays.content,"Equip Dagger")
+	expect(ui.game.members.thief.gear.weapon == "匕首","Tab equips the physical item")
+	before = ui.game.replay_record()
 	key(KEY_D)
 	for frame in 3: await process_frame
 	key(KEY_D,false)
@@ -116,9 +122,7 @@ func verify() -> void:
 	expect(ui.game.stage == ui.Run.Stage.ROAD,"old interact binding released")
 	tap(KEY_F)
 	expect(ui.game.stage == ui.Run.Stage.CART,"gameplay input restored")
-	ui.act("speak:thief")
-	ui.act("talk")
-	ui.act("lift")
+	ui.act("cart_wager")
 	expect(ui.game.stage == ui.Run.Stage.TABLE,"enter live wager")
 	before = ui.game.replay_record()
 	tap(KEY_I)

@@ -9,6 +9,7 @@ const Cards = preload("res://core/table_cards.gd")
 const DESCRIPTIONS := ["岗哨里一点声音也没有。守卫坚持要听你说明来意。", "祭坛上摆着一枚骰子、一架天秤、一只金手和一瓶晃动的未来。", "胆小鬼握着门闩，眼睛一直瞟向逃生门。", "被选中的伙伴可以拒绝。所有伙伴都拒绝时，由主角上场。", "主角阵亡。选一位幸存者接过背包，继续带队。"]
 var game
 var box := VBoxContainer.new()
+var origin_preview := ""
 var run_seed := 0
 var scroll := ScrollContainer.new()
 var last_stage := -1
@@ -45,7 +46,28 @@ func refresh_interface() -> void:
 func new_run() -> void:
 	run_seed = Time.get_ticks_usec()
 	game = Run.new(run_seed)
-	game.choose("start_road")
+	origin_preview = ""
+	game.choose("pick_origin")
+	draw_screen()
+
+func show_origins() -> void:
+	label_line(prefs.t("选择你的开局角色","Choose your starting character"),30)
+	var list := GridContainer.new()
+	list.columns = 2
+	box.add_child(list)
+	for id in Run.Characters.ORIGINS:
+		var role: Array = Run.Characters.ORIGINS[id]
+		var choice := button_line(prefs.t(role[0],role[1]),preview_role.bind(id),list)
+		if id == "scavenger" and origin_preview.is_empty(): choice.grab_focus()
+	if not origin_preview.is_empty():
+		var role: Array = Run.Characters.ORIGINS[origin_preview]
+		label_line(prefs.t(role[0],role[1]),23)
+		label_line(prefs.t(role[2],role[3]))
+		button_line(prefs.t("以此身份独自出发","Set out alone"),act.bind("origin:"+origin_preview)).grab_focus()
+	button_line(prefs.t("返回首页","Return to title"),return_to_menu)
+
+func preview_role(id: String) -> void:
+	origin_preview = id
 	draw_screen()
 
 func label_line(words: String, size: int = 17) -> void:
@@ -55,7 +77,7 @@ func label_line(words: String, size: int = 17) -> void:
 	line.add_theme_font_size_override("font_size", size)
 	box.add_child(line)
 
-func button_line(words: String, handler: Callable, parent: Control = box) -> void:
+func button_line(words: String, handler: Callable, parent: Control = box) -> Button:
 	var button := Button.new()
 	button.text = prefs.word(words)
 	if words.begins_with("选取 "):
@@ -73,6 +95,7 @@ func button_line(words: String, handler: Callable, parent: Control = box) -> voi
 	else:
 		parent.add_child(button)
 	button.pressed.connect(handler)
+	return button
 
 func table_info() -> void:
 	var view: Dictionary = game.table.visible()
@@ -159,7 +182,8 @@ func action_caption(id: String, caption: String) -> String:
 		if game.stage == Run.Stage.ROAD: return "Speak as " + member_name
 		var left: int = game.road.patience[game.road.npc] - 1
 		return "Seat %s · %s" % [member_name,"table will close" if left == 0 else "%d patience left" % left]
-	if id == "buy" and game.stage == Run.Stage.CART: return "Buy the crate (%d gold)" % (game.road.stock.size() * 9)
+	if id == "buy" and game.stage == Run.Stage.CART:
+		return "Collect the crate (blood paid)" if game.Curses.has(game.members[game.road.speaker],"色欲") else "Buy the crate (%d gold)" % game.road.price(game)
 	return prefs.word(caption)
 
 func draft_cards(actions: Dictionary) -> void:
@@ -190,6 +214,10 @@ func draw_screen() -> void:
 	if last_stage != game.stage:
 		scroll.scroll_vertical = 0
 		last_stage = game.stage
+	toolbar.visible = game.stage != Run.Stage.ORIGIN
+	if game.stage == Run.Stage.ORIGIN:
+		show_origins()
+		return
 	if game.stage == Run.Stage.ROAD:
 		show_road()
 		return
@@ -197,6 +225,8 @@ func draw_screen() -> void:
 	match game.stage:
 		Run.Stage.WAYPOINT: title = game.waypoint.title
 		Run.Stage.CART: title = "走私货车"
+		Run.Stage.SPOILS: title = "决定走私犯的命运" if game.spared else "选择一项回报"
+		Run.Stage.PURCHASE: title = "贪婪索债"
 		Run.Stage.BATTLE: title = "驿道交锋" if game.battle.cart_fight or game.battle.gate_fight else "守门首领战"
 		_: title = TITLES[game.stage]
 	label_line(title, 30)
@@ -208,7 +238,7 @@ func draw_screen() -> void:
 		for id in ["badge","curse","lift","bluff"]:
 			if actions.has(id): box.add_child(board.prop(id, action_caption(id, actions[id])))
 	if game.road and game.stage in [Run.Stage.CART, Run.Stage.GATE, Run.Stage.BOSS]:
-		label_line(prefs.t("出面者　%s　·　对方傲慢 %d　·　耐心 %d/%d　·　金币 %d","Speaker %s    ·    NPC pride %d    ·    Patience %d/%d    ·    Gold %d") % [prefs.word(game.members[game.road.speaker].name), game.road.PRIDE[game.road.npc], game.road.patience[game.road.npc], game.road.patience_cap(game.road.PRIDE[game.road.npc]), game.coins])
+		label_line(prefs.t("出面者　%s　·　对方傲慢 %d　·　耐心 %d/%d　·　金币 %d","Speaker %s    ·    NPC pride %d    ·    Patience %d/%d    ·    Gold %d") % [prefs.word(game.members[game.road.speaker].name), game.road.PRIDE[game.road.npc], game.road.patience[game.road.npc], game.road.initial_patience(game,game.road.npc), game.coins])
 	var roster := PackedStringArray()
 	for id in game.members:
 		var person: Dictionary = game.members[id]
@@ -229,6 +259,10 @@ func draw_screen() -> void:
 		label_line(line)
 	elif game.road and game.stage in [Run.Stage.GATE,Run.Stage.BOSS] and game.road.refuses():
 		label_line("对方收起桌上的东西，示意你们离开。")
+	elif game.stage == Run.Stage.SPOILS:
+		label_line("你赢得了决定权。")
+	elif game.stage == Run.Stage.PURCHASE:
+		label_line("%s必须完成一次交易。" % game.members[game.buyer].name)
 	elif game.stage == Run.Stage.WAYPOINT:
 		label_line(game.waypoint.description())
 	elif game.stage == Run.Stage.BATTLE:
