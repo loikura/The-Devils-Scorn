@@ -8,6 +8,24 @@ const HOOK := "袖口银钩"
 const PURSE := "夹层钱袋"
 const WRIT := "伪造的弃权书"
 const DANCE := "最后一支舞"
+const STAMP := "黑桃印章"
+const FILE := "缺齿锉刀"
+const COIN := "垫底铜板"
+const COFFIN := "小纸棺"
+const CLAIM := "殡仪馆认领牌"
+const COAT := "错号衣帽牌"
+const CROWN := "替身的纸王冠"
+const OBIT := "讣告铅字"
+const VEIL := "送嫁黑纱"
+const KISS := "沾泪的唇印"
+const SHOE := "寡妇的舞鞋"
+const REVEAL := [STAMP,FILE,COIN,COFFIN,CLAIM,CROWN,OBIT,VEIL,KISS,SHOE]
+const LIVE_POOLS := {
+	"common":[SCOPE,TICKET,STAMP,FILE,COIN,COFFIN],
+	"theft":[HOOK,PURSE,CLAIM,COAT],
+	"fraud":[GLOVE,WRIT,CROWN,OBIT],
+	"lust":[DANCE,VEIL,KISS,SHOE]
+}
 const GLASS := "天秤"
 const LEFT_HAND := "贪婪的左手"
 const FUTURE := "简易的瓶中未来"
@@ -18,6 +36,17 @@ const TABLE_GIFTS := [GLASS, LEFT_HAND, FUTURE]
 static func owns(items: Array, gift: String) -> bool:
 	return gift in items or (gift == GLASS and "沙漏" in items)
 const SHORT := {
+	STAMP:"亮牌时把自己的方片印成黑桃。",
+	FILE:"亮牌时，对手的 J、Q、K 降 1 点。",
+	COIN:"亮牌时，自己的 2～6 加 2 点。",
+	COFFIN:"你跳过成功，把自己的牌公开收回。对方先认领则归他。",
+	CLAIM:"对手跳过成功，他打出的牌归你。",
+	COAT:"下次选物前使用，交换双方刚选中的道具。",
+	CROWN:"亮牌时，把自己打出的 J 戴成黑桃 A。",
+	OBIT:"亮牌时，把对手打出的 A 改写成 10。",
+	VEIL:"亮牌时，把对手的红桃改成梅花并降 1 点。",
+	KISS:"双方都出红牌时，你的牌升 3 点，最高 A。",
+	SHOE:"双方都出黑牌时，对手的牌降 3 点，最低 2。",
 	SCOPE: "下次选物时，偷看对手选了哪件。魔术师手套能骗过它。",
 	TICKET: "选牌时，弃一张手牌，再抽一张。",
 	HOOK: "选牌时，用你的一张手牌换对手一张随机暗牌。",
@@ -43,13 +72,13 @@ const POOLS := {
 	"lust": [DANCE,"色欲样品乙","色欲样品丙","色欲样品丁"]
 }
 
-static func offer(dist: Dictionary, rng: RandomNumberGenerator) -> Array:
+static func offer(dist: Dictionary, rng: RandomNumberGenerator, live := false) -> Array:
 	var used := {}
 	var shown := []
 	for i in 4:
 		var kind := Odds.roll_category(dist, rng)
 		if not used.has(kind):
-			used[kind] = POOLS[kind].duplicate()
+			used[kind] = (LIVE_POOLS if live else POOLS)[kind].duplicate()
 		var pool: Array = used[kind]
 		var j := rng.randi_range(0, pool.size() - 1)
 		shown.append(pool[j])
@@ -57,9 +86,9 @@ static func offer(dist: Dictionary, rng: RandomNumberGenerator) -> Array:
 		pool.pop_back()
 	return shown
 
-static func disguise(real: Array, rng: RandomNumberGenerator) -> Array:
+static func disguise(real: Array, rng: RandomNumberGenerator, live := false) -> Array:
 	var pool := []
-	for group in POOLS.values():
+	for group in (LIVE_POOLS if live else POOLS).values():
 		for id in group:
 			if not real.has(id):
 				pool.append(id)

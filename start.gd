@@ -4,7 +4,14 @@ const JOURNEY := preload("res://Main.tscn")
 const Panels := preload("res://game_panels.gd")
 var panels
 
+func _draw() -> void:
+	preload("res://woodcut.gd").skyline(self,0.3,"借火驿道")
+	var frame: Rect2 = $Menu.get_rect().grow(22)
+	draw_rect(frame,Color("#231f2ced"))
+	draw_rect(frame,Color("#766455"),false,1.5)
+
 func _ready() -> void:
+	$Menu.item_rect_changed.connect(queue_redraw)
 	var prefs = get_node("/root/Preferences")
 	panels = Panels.new()
 	add_child(panels)

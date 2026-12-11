@@ -8,6 +8,7 @@ const INK := Color("#19202a")
 const LAMP := Color("#e6bc78")
 var road
 var destination := -1.0
+var walk_stop := ""
 var last_stop := "-"
 var stride := 0.0
 var party_size := 1
@@ -22,6 +23,13 @@ func _ready() -> void:
 	clip_contents = true
 	set_process(false)
 	_update_prompt()
+
+func walk_to(stop: String) -> void:
+	if not road.accessible(stop): return
+	walk_stop = stop
+	destination = road.STOPS[stop]
+	target_depth = 0.
+	set_process(true)
 
 func interact() -> void:
 	var stop: String = road.nearby()
@@ -61,6 +69,7 @@ func _input(event: InputEvent) -> void:
 		elif event.keycode == KEY_Q: orbit(-PI/8.)
 		elif event.keycode == KEY_R: orbit(PI/8.)
 		elif event.is_action_pressed("journey_walk_left") or event.is_action_pressed("journey_walk_right") or event.keycode in [KEY_W,KEY_S]:
+			walk_stop = ""
 			destination = -1
 			set_process(true)
 
@@ -78,6 +87,13 @@ func _gui_input(event: InputEvent) -> void:
 			if Rect2(anchor-Vector2(64,105),Vector2(128,125)).has_point(event.position):
 				interact()
 				return
+		for place in road.STOPS:
+			if not road.accessible(place): continue
+			var mark := project_ground(Vector2(road.STOPS[place],0.))
+			if Rect2(mark-Vector2(26,66),Vector2(52,74)).has_point(event.position):
+				walk_to(place)
+				return
+		walk_stop = ""
 		var world := ground_at(event.position)
 		destination = clampf(world.x,30.,road.limit())
 		target_depth = clampf(world.y / 60.,-2.,2.)
@@ -106,6 +122,13 @@ func _process(delta: float) -> void:
 		set_process(false)
 		entered.emit("visit:"+blocker)
 		return
+	if not walk_stop.is_empty() and destination < 0:
+		var arrival := walk_stop
+		walk_stop = ""
+		set_process(false)
+		if road.nearby() == arrival:
+			entered.emit("visit:"+arrival)
+			return
 	if before != road.x or before_depth != road.depth:
 		stride += before_depth-road.depth + absf(before-road.x)*0.08
 		_update_prompt()
@@ -129,7 +152,7 @@ func caption(at: Vector2, value: String, tint: Color) -> void:
 
 func _draw() -> void:
 	if not road: return
-	draw_rect(Rect2(Vector2.ZERO,size),INK)
+	preload("res://woodcut.gd").skyline(self,road.heading,road.chapter if "chapter" in road else "")
 	var end := float(road.limit())+160.
 	for z in [-145.,145.]:
 		draw_line(project_ground(Vector2(0,z)),project_ground(Vector2(end,z)),Color("#645c53"),2)
@@ -149,8 +172,10 @@ func _draw() -> void:
 		var anchor := project_ground(pos)
 		var id: String = piece[2]
 		if id == "party":
-			draw_circle(anchor-Vector2(0,35),7,LAMP)
-			draw_colored_polygon(PackedVector2Array([anchor-Vector2(0,31),anchor+Vector2(-10,0),anchor+Vector2(10,0)]),Color("#a79980"))
+			preload("res://woodcut.gd").traveler(self,anchor,Color("#866878"),1.0,stride)
+		elif id == "cabinet":
+			preload("res://woodcut.gd").cabinet(self,anchor,0.78)
+			caption(anchor-Vector2(0,76),road.stop_name(id),LAMP)
 		elif id == "cart":
 			for z in [-18.,18.]: draw_line(project_ground(pos+Vector2(-88,z)),project_ground(pos+Vector2(88,z)),Color("#9b8c75"),3)
 			block(pos,Vector2(108,34),32,Color("#515a5b"))

@@ -1,7 +1,10 @@
 extends RefCounted
 ## Landmark arrivals and table decisions are recorded. Walking between them is cosmetic.
-const STOPS := {"watch":735., "ash":970., "imp":1290., "toll":2175., "bell_warden":2265., "post":400., "court":1540., "grave":1860., "cache": 230., "cart": 570., "dealer":840., "pawn":2010., "gate": 1100., "inn":1380., "altar": 1710., "boss": 2350.}
-const NAMES := {"watch":"遗落的怀表","ash":"灰里的指印","imp":"无心小鬼","toll":"截票差役","bell_warden":"驿道收钟人","post":"渡鸦邮局","court":"昨日法庭","grave":"预葬墓园 · 拓印台","dealer":"奸商摊位","pawn":"当铺","cache":"遗落的行囊","cart":"熄火的蒸汽列车","gate":"无声岗哨","inn":"驿站","altar":"岔路祭坛","boss":"终点门楼"}
+const Goods = preload("res://core/night_goods.gd")
+var goods
+var has_cabinet := false
+const STOPS := {"cabinet":145., "watch":735., "ash":970., "imp":1290., "toll":2175., "bell_warden":2265., "post":400., "court":1540., "grave":1860., "cache": 230., "cart": 570., "dealer":840., "pawn":2010., "gate": 1100., "inn":1380., "altar": 1710., "boss": 2350.}
+const NAMES := {"cabinet":"失物橱窗","watch":"遗落的怀表","ash":"灰里的指印","imp":"无心小鬼","toll":"截票差役","bell_warden":"驿道收钟人","post":"渡鸦邮局","court":"昨日法庭","grave":"预葬墓园 · 拓印台","dealer":"奸商摊位","pawn":"当铺","cache":"遗落的行囊","cart":"熄火的蒸汽列车","gate":"无声岗哨","inn":"驿站","altar":"岔路祭坛","boss":"终点门楼"}
 const KEY := "侧门铜钥匙"
 const TIP := "情报·岗哨交班暗号"
 const MANUAL := "职业骗子手册"
@@ -83,12 +86,14 @@ func crossed_blocker(before: float, after: float) -> String:
 	return ""
 
 func stop_name(stop: String) -> String:
+	if stop == "cabinet" and goods: return Goods.CASES[chapter][0]
 	if chapter != "" and stop == "boss": return "终章门楼" if finale != "" else "章末岔路"
 	if creatures and stop == "altar": return "岔路入口"
 	if creatures and creatures.swift.has(stop): return str(NAMES[stop])+" · 疾速"
 	return NAMES[stop]
 
 func visible_on_map(stop: String) -> bool:
+	if stop == "cabinet": return has_cabinet and goods != null and chapter in Goods.CASES and not goods.taken
 	if stop == "watch": return chapter != "" and finale == "" and watch_available
 	if stop == "ash": return chapter != "" and ash_available
 	if chapter != "":
@@ -104,7 +109,7 @@ func visible_on_map(stop: String) -> bool:
 
 func accessible(stop: String) -> bool:
 	if not visible_on_map(stop): return false
-	if stop in ["watch","ash"]: return STOPS[stop] <= limit()
+	if stop in ["watch","ash","cabinet"]: return STOPS[stop] <= limit()
 	if creatures:
 		if not STOPS.has(stop) or STOPS[stop] > limit(): return false
 		if stop == "bell_warden": return progress == 2 and creatures.toll_clear and not creatures.bell_clear
@@ -142,7 +147,8 @@ func refuses() -> bool:
 	return not npc.is_empty() and int(patience.get(npc, 1)) == 0
 
 func price(game) -> int:
-	return stock.size() * (12 if speaker == "swindler" else 9)
+	var total := stock.size() * (12 if speaker == "swindler" else 9)
+	return ceili(total/2.0) if goods and goods.discounted else total
 
 func choices(game) -> Dictionary:
 	var out := {}
@@ -173,6 +179,7 @@ func choices(game) -> Dictionary:
 				out.intimidate = "交流 · 出示碑拓，叫出守门人的名字"
 			if mail_case and mail_case.SEAT in person.items: out.call_witness = "出示证人席牌，调走提灯弩手后开战"
 		game.Stage.CART:
+			if goods: out.merge(goods.table_options(self,person))
 			if not game.origin_id.is_empty(): out["cart_wager"] = "赌博"
 			if tab != "talk" and speaker != "patient": out["talk"] = "交流（支付 3 生命）" if game.Curses.has(person,"色欲") else "交流"
 			if tab != "trade": out["trade"] = "交易（支付 3 生命，货物免金币）" if game.Curses.has(person,"色欲") else "交易"
@@ -218,6 +225,7 @@ func act(action: String, game) -> void:
 			if game.members.has(seated.get(stop, "")): speaker = seated[stop]
 			seated[stop] = speaker
 		match stop:
+			"cabinet": game.stage = game.Stage.CABINET
 			"watch":
 				watch_available = false
 				game.receive(speaker,[game.Chapters.WATCH])
@@ -255,6 +263,9 @@ func act(action: String, game) -> void:
 			"gate": game.stage = game.Stage.GATE
 			"altar": game.stage = game.Stage.FORK if fork_map else game.Stage.ALTAR
 			"boss": game.stage = game.Stage.BOSS
+		return
+	if goods and action in Goods.TABLE_ACTIONS:
+		goods.use_on_table(game,action)
 		return
 	match action:
 		"ring_bell":

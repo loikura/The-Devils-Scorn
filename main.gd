@@ -106,6 +106,9 @@ func button_line(words: String, handler: Callable, parent: Control = box) -> But
 
 func table_info() -> void:
 	var view: Dictionary = game.table.visible()
+	if game.rules_version >= 15:
+		var phase_name := ["四件取一","观察对面","选一张扣下","开牌或跳过","最后的申诉","结算"]
+		label_line(phase_name[game.table.phase],22)
 	label_line("第 %d / %d 轮　抢 %d 胜　比分 %d : %d　剩余跳过 %d : %d" % [view.round, view.limit, view.goal, view.scores[0], view.scores[1], view.passes[0], view.passes[1]])
 	var stake := "罚金 25，怯懦 +5，傲慢 −5"
 	if view.ties > 0:
@@ -138,7 +141,7 @@ func table_info() -> void:
 	var faces := PackedStringArray()
 	for card in view.hand:
 		faces.append(Cards.label(card))
-	label_line("手牌　" + "　".join(faces))
+	if game.rules_version < 15 or game.table.phase != game.Table.Phase.PICK: label_line("手牌　" + "　".join(faces))
 	if view.selected_card >= 0:
 		label_line("已扣下 " + Cards.label(view.selected_card))
 	if not view.opponent_tray.is_empty():
@@ -149,6 +152,30 @@ func table_info() -> void:
 		label_line("望远镜里看到　" + view.observed_pick)
 	if not view.note.is_empty():
 		label_line(view.note)
+
+func show_cabinet() -> void:
+	var site: Array = game.Road.Goods.CASES[game.road.chapter]
+	label_line(site[0],30)
+	var scene := preload("res://cabinet_view.gd").new()
+	scene.chapter = game.road.chapter
+	box.add_child(scene)
+	label_line(site[1])
+	label_line("一人伸手，三格合拢。只能取一件。身上有 %d 枚金币。" % game.coins)
+	for item in game.road.goods.offers:
+		var row := HBoxContainer.new()
+		box.add_child(row)
+		var button := button_line("%s　%d 金" % [item,game.Road.Goods.price(item)],act.bind("claim:"+item),row)
+		button.custom_minimum_size = Vector2(160,40)
+		button.disabled = not game.can_choose("claim:"+item)
+		var detail := Label.new()
+		detail.text = game.Road.Goods.DESCRIPTIONS[item]
+		detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		detail.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(detail)
+	var deal: Dictionary = game.road.goods.side_offer(game)
+	var alternative := button_line("%s　·　%s换%s" % [site[2],deal.cost,deal.item],act.bind("keep_vigil"))
+	alternative.disabled = not game.can_choose("keep_vigil")
+	button_line("合上橱窗",act.bind("shut_case"))
 
 func show_road() -> void:
 	var in_fork: bool = game.stage == Run.Stage.FORK
@@ -165,6 +192,17 @@ func show_road() -> void:
 	map.entered.connect(act)
 	box.add_child(map)
 	box.add_child(interact)
+	if game.rules_version >= 15:
+		var shortcuts := HFlowContainer.new()
+		box.add_child(shortcuts)
+		var stops: Array = ["fork_shrine","fork_rest","fork_out"] if in_fork else ["cabinet","cart","gate","toll","bell_warden","boss"]
+		var shown := 0
+		for stop in stops:
+			if not road.accessible(stop) or road.STOPS[stop] < road.x-76.: continue
+			var travel := button_line("走向"+road.stop_name(stop),map.walk_to.bind(stop),shortcuts)
+			travel.tooltip_text = "沿路走近并互动。途中可用方向键接管。"
+			shown += 1
+			if shown == 3: break
 	interact.pressed.connect(map.interact)
 	label_line(prefs.t("出面者　%s　·　金币 %d","Speaker    %s    ·    Gold %d") % [prefs.word(game.members[game.road.speaker].name), game.coins])
 	var row := HBoxContainer.new()
@@ -172,11 +210,13 @@ func show_road() -> void:
 	var actions: Dictionary = game.options()
 	for id in actions:
 		if id.begins_with("speak:"): button_line(action_caption(id, actions[id]), act.bind(id), row)
-	if not game.events.is_empty(): label_line(game.events.back())
+	if not game.events.is_empty() and (not game.chapters or game.events.back() != game.chapters.heading()): label_line(game.events.back())
 
 func show_surface() -> Control:
 	var board := Surface.new()
 	board.game = game
+	if game.rules_version >= 15 and game.stage == Run.Stage.BATTLE:
+		board.set_targets(game.options(),"basic" if combat_category.is_empty() else combat_category)
 	board.submitted.connect(act)
 	box.add_child(board)
 	return board
@@ -231,7 +271,7 @@ func draft_cards(actions: Dictionary) -> void:
 		pick.pressed.connect(act.bind(id))
 		card.add_child(pick)
 		var item: String = game.table.trays[0][i]
-		pick.tooltip_text = game.Items.HELP.get(item,"")
+		pick.tooltip_text = game.Items.HELP.get(item,game.Items.SHORT.get(item,""))
 		var detail := Label.new()
 		detail.text = game.Items.SHORT.get(item,"试玩样品，无主动效果。")
 		detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -247,6 +287,9 @@ func draw_screen() -> void:
 	toolbar.visible = game.stage != Run.Stage.ORIGIN
 	if game.stage == Run.Stage.ORIGIN:
 		show_origins()
+		return
+	if game.stage == Run.Stage.CABINET:
+		show_cabinet()
 		return
 	if game.stage in [Run.Stage.ROAD,Run.Stage.FORK]:
 		show_road()
@@ -328,7 +371,12 @@ func draw_screen() -> void:
 	elif game.stage == Run.Stage.WAYPOINT:
 		label_line(game.waypoint.description())
 	elif game.stage == Run.Stage.BATTLE:
-		label_line(game.battle.summary())
+		if game.rules_version >= 15 and game.battle.phase == game.battle.Phase.ACTIVE:
+			var b = game.battle
+			label_line("第 %d 轮　%s　行动点 %d / %d" % [b.round_no,b.units[b.turn].name,b.ap,b.units[b.turn].max_ap],21)
+			if b.trial or b.mirror: label_line(b.summary())
+			elif not b.journal.is_empty(): label_line(b.journal.back())
+		else: label_line(game.battle.summary())
 	elif game.stage == Run.Stage.ALTAR and game.road and game.road.fork_map:
 		label_line("屋内有可以休整的床铺。" if game.road.fork_map.nearby() == "fork_rest" else "碑前留着旧契约。你可以查看，也可以直接离开。")
 	elif game.stage == Run.Stage.BOSS and game.road and game.road.creatures:
@@ -366,16 +414,27 @@ func draw_screen() -> void:
 	if combat_bar: show_combat_actions(actions)
 	for id in actions:
 		if combat_bar: continue
+		if game.rules_version >= 15 and game.stage == Run.Stage.BATTLE and game.members.size() == 1 and id.begins_with("line:"): continue
 		if drafting and id.begins_with("take_"): continue
 		var detail := action_caption(id, actions[id])
 		var caption := detail
 		if game.stage == Run.Stage.TABLE and id in ["future","skip","die"]:
 			caption = detail.get_slice("（",0).get_slice(" (",0)
 		var button := button_line(caption, act.bind(id), parent)
-		if caption != detail: button.tooltip_text = detail
+		if game.rules_version >= 15 and id.begins_with("play_"):
+			var face: int = int(id.trim_prefix("play_"))
+			button.text = Cards.label(face)
+			button.custom_minimum_size = Vector2(58,61)
+			button.add_theme_font_size_override("font_size",23)
+			button.add_theme_color_override("font_color",Color("#ffa9a1") if Cards.color(face) == "red" else Color("#ebdfc8"))
+			button.tooltip_text = "扣下这张牌"
+		elif id.begins_with("reveal:"):
+			button.tooltip_text = game.Items.SHORT[id.trim_prefix("reveal:")]
+		elif caption != detail: button.tooltip_text = detail
 	if game.stage == Run.Stage.END:
 		button_line("再来一局", new_run)
 		button_line("返回首页", return_to_menu)
+	if game.rules_version >= 15 and game.stage in [Run.Stage.TABLE,Run.Stage.BATTLE]: return
 	for entry in game.events.slice(maxi(0, game.events.size() - 4)):
 		label_line(entry, 15)
 
@@ -392,7 +451,7 @@ func show_combat_actions(actions: Dictionary) -> void:
 	var selections := {}
 	for key in actions:
 		var group: String = key.get_slice(":",0)
-		if group in ["heal","eat","bolt_door"]: group = "items"
+		if group in ["heal","eat","bolt_door","relic"]: group = "items"
 		if group == "reload": group = "basic"
 		if not selections.has(group): selections[group] = []
 		selections[group].append(key)

@@ -23,7 +23,7 @@ const NAMES := {
 	"challenge_signature":["核验笔迹","Check the signature"], "trace_name":["拓下真名","Take a rubbing"],
 	"case_leave":["返回驿道","Return to the road"], "back_fork":["返回岔路","Return to the fork"]
 }
-const PROPS := {"badge":"警徽","curse":"寂宴印","lift":"盗贼手套","bluff":"职业骗子手册"}
+const PROPS := {"find_seam":"屠夫的眼球","pay_tooth":"哑童的乳牙","redeem_note":"棺材铺的欠条","cast_key":"守灵人的蜡手","badge":"警徽","curse":"寂宴印","lift":"盗贼手套","bluff":"职业骗子手册"}
 const EXITS := ["leave","decline","back_fork","case_leave","road_leave","slip_past"]
 
 var keyboard_hint := Label.new()

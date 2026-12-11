@@ -129,6 +129,7 @@ func show_owner(id: String) -> void:
 		for item in groups[category]:
 			var desc: String = prefs.word(item)
 			if game.Items.GIFTS.has(item): desc += prefs.t("　·　恶魔的礼物，绑定个人","    ·    Devil’s gift, bound")
+			if item in game.Road.Goods.DESCRIPTIONS: desc += "　·　"+game.Road.Goods.DESCRIPTIONS[item]
 			if item == game.Road.GLOVE: desc += prefs.t("　·　列车交流时可尝试取钥匙。","    ·    Lift the corner key aboard the train.")
 			elif item == game.Road.VENOM: desc += prefs.t("　·　受邀同桌后使用一次，走私犯死亡，留下余货。","    ·    Use once at the offered meal. The smuggler dies and leaves his stock.")
 			elif item == "磨刀石": desc += prefs.t("　·　装进配饰栏，武器攻击威力 +1。","    ·    Equip in an accessory slot for +1 weapon power.")
@@ -154,6 +155,7 @@ func show_owner(id: String) -> void:
 		if not found: line(details,prefs.t("暂无道具","No items"))
 
 func item_category(item: String) -> String:
+	if item in preload("res://core/night_goods.gd").COMBAT: return "战斗用品"
 	if item in game.Items.GIFTS or item in game.Items.SHORT: return "赌局道具"
 	if game.Characters.slot(item) != "": return "装备"
 	if item in ["干粮","备用止血包"]: return "战斗用品"

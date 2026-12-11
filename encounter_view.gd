@@ -2,6 +2,9 @@ extends Control
 ## Read-only presentation of the same seats. The run validates every submitted action.
 signal submitted(action: String)
 var game
+var combat_group := ""
+var target_actions := {}
+var hit_areas := {}
 const GOLD := Color("#edc28a")
 const IVORY := Color("#e4dfd5")
 const BLUE := Color("#84b6bd")
@@ -20,6 +23,27 @@ func _ready() -> void:
 	custom_minimum_size = Vector2(0,154)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	clip_contents = true
+
+func set_targets(actions: Dictionary, group: String) -> void:
+	combat_group = group
+	target_actions.clear()
+	if group != "basic" and not group.begins_with("skill"): return
+	for action: String in actions:
+		if action.begins_with(group+":"):
+			target_actions[action.get_slice(":",1)] = action
+
+func _gui_input(event: InputEvent) -> void:
+	if not (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT): return
+	for action in hit_areas:
+		if hit_areas[action].has_point(event.position) and game.can_choose(action.get_slice("|",0)):
+			accept_event()
+			submitted.emit(action.get_slice("|",0))
+			return
+
+func _get_tooltip(at: Vector2) -> String:
+	for action in hit_areas:
+		if hit_areas[action].has_point(at): return str(game.options().get(action.get_slice("|",0),""))
+	return ""
 
 func _can_drop_data(at: Vector2, data: Variant) -> bool:
 	return game.stage == game.Stage.CART and at.y >= 60 and data is Dictionary and data.get("board") == get_instance_id() and game.can_choose(str(data.get("action","")))
@@ -42,6 +66,7 @@ func words(x: float, y: float, width: float, value: String, tint := IVORY, font_
 
 func _draw() -> void:
 	if game == null: return
+	hit_areas.clear()
 	var w := size.x
 	draw_rect(Rect2(Vector2.ZERO,size),Color("#20262d"))
 	if game.stage == game.Stage.BATTLE:
@@ -55,10 +80,16 @@ func _draw() -> void:
 			for i in row.size():
 				var id: String = row[i]
 				var x := w * (0.43 - i*0.154 if side == 0 else 0.57+i*0.154)
+				var target: String = target_actions.get(id,target_actions.get("all","") if side == 1 else "")
+				if not target.is_empty():
+					var area := Rect2(x-39,43,78,102)
+					# Group attacks share one action; each eligible enemy remains clickable.
+					hit_areas[target+"|"+id] = area
+					draw_rect(area,Color("#554451"),true)
+					draw_rect(area,Color("#b69a73"),false,1.5)
 				var c := BLUE if side == 0 else RED
 				var face := 1 if side == 0 else -1
-				draw_circle(Vector2(x+face*2,58),10,c)
-				draw_colored_polygon(PackedVector2Array([Vector2(x,69),Vector2(x-18,104),Vector2(x+15,104)]),c.darkened(.25))
+				preload("res://woodcut.gd").traveler(self,Vector2(x,104),c.darkened(.18),1.05)
 				draw_line(Vector2(x,78),Vector2(x+face*22,70),c,4)
 				var boss_title := "岗哨守卫" if b.gate_fight else ("走私犯" if b.cart_fight else "守门首领")
 				var title: String
@@ -74,6 +105,9 @@ func _draw() -> void:
 					var u: Dictionary = b.units[id]
 					draw_rect(Rect2(x-28,133,56,4),Color("#475059"))
 					draw_rect(Rect2(x-28,133,56.*u.hp/u.max_hp,4),c)
+				if b.units.has(id) and game.rules_version >= 15:
+					var actor: Dictionary = b.units[id]
+					words(x-55,151,110,"%d/%d  ·  盾%d" % [actor.hp,actor.max_hp,actor.guard],IVORY,13)
 				if id == b.turn: words(x-45,35,90,"▼ 行动中",GOLD,14)
 		return
 	var merchant: bool = game.stage == game.Stage.CART

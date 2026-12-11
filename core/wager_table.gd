@@ -10,6 +10,7 @@ var goal: int
 var luck: Array
 var distributions: Array
 var fixed_die: bool
+var live_catalog := false
 var hidden_tray: bool
 var starting_tools := [[], []]
 var forced_prefix: Array
@@ -39,7 +40,8 @@ var penalty_percent := 100
 var last_die := 0
 var note := ""
 
-func _init(random: RandomNumberGenerator, target: int, actor: Dictionary, rival: Dictionary, gift: bool = false) -> void:
+func _init(random: RandomNumberGenerator, target: int, actor: Dictionary, rival: Dictionary, gift: bool = false, live := false) -> void:
+	live_catalog = live
 	rng = random
 	goal = clampi(target, 1, 3)
 	luck = [actor.get("luck", 0), rival.get("luck", 0)]
@@ -73,7 +75,7 @@ func _draft() -> void:
 		for item in deferred_loot[seat]:
 			_add_item(seat, item)
 	deferred_loot = [[], []]
-	trays = [Items.offer(distributions[0], rng), []]
+	trays = [Items.offer(distributions[0], rng, live_catalog), []]
 	masks = [[], []]
 	choices = [-1, -1]
 	scoped = [false, false]
@@ -108,7 +110,7 @@ func _use_draft_tool(seat: int, item: String) -> void:
 		Items.SCOPE:
 			scoped[seat] = true
 		Items.GLOVE:
-			masks[seat] = Items.disguise(trays[seat], rng)
+			masks[seat] = Items.disguise(trays[seat], rng, live_catalog)
 		Items.PURSE:
 			var stock: Dictionary = bags[1 - seat]
 			var total := 0
@@ -142,7 +144,8 @@ func observed_pick(observer: int) -> String:
 	return reported[choices[target]]
 
 func _npc_select() -> void:
-	trays[1] = Items.offer(distributions[1], rng)
+	trays[1] = Items.offer(distributions[1], rng, live_catalog)
+	if _available(1,Items.COAT): _spend(1,Items.COAT)
 	for item in [Items.PURSE, Items.GLOVE, Items.SCOPE]:
 		if _available(1, item):
 			_use_draft_tool(1, item)
@@ -227,19 +230,53 @@ func _npc_lock() -> void:
 	var plan := _npc_plan()
 	npc_pass = plan.skip
 	selected[1] = plan.card
+	for item in planned_reveal(plan.card,plan.skip):
+		_spend(1,item)
 	if plan.writ:
 		_spend(1, Items.WRIT)
+
+func planned_reveal(card: int, skipping: bool) -> Array:
+	var result := []
+	if not live_catalog: return result
+	for item in Items.REVEAL:
+		if not _available(1,item): continue
+		if item == Items.COFFIN and not skipping: continue
+		if item == Items.STAMP and (card >= 52 or card%4 != 1): continue
+		if item == Items.COIN and Cards.rank_of(card) > 6: continue
+		if item == Items.CROWN and Cards.rank_of(card) != 11: continue
+		result.append(item)
+	return result
+
+func revealed_card(seat: int) -> int:
+	var card: int = selected[seat]
+	if card >= 52: return card
+	var rank_ := Cards.rank_of(card)
+	var suit := card%4
+	var own: Dictionary = used_items[seat]
+	var other: Dictionary = used_items[1-seat]
+	var same := Cards.color(card) == Cards.color(selected[1-seat])
+	var face := rank_
+	if own.has(Items.CROWN) and rank_ == 11: face = 14; suit = 3
+	if other.has(Items.OBIT) and rank_ == 14: face = 10
+	if own.has(Items.STAMP) and card%4 == 1: suit = 3
+	if other.has(Items.VEIL) and card%4 == 2: suit = 0; face -= 1
+	if own.has(Items.COIN) and rank_ <= 6: face += 2
+	if other.has(Items.FILE) and rank_ in [11,12,13]: face -= 1
+	if same and Cards.color(card) == "red" and own.has(Items.KISS): face += 3
+	if same and Cards.color(card) == "black" and other.has(Items.SHOE): face -= 3
+	return (clampi(face,2,14)-2)*4+suit
 
 func _forecast() -> Dictionary:
 	if not future_open or phase not in [Phase.PICK, Phase.COMPARE]:
 		return {}
 	var tools := []
 	for item in used_items[1]:
-		if item in [Items.TICKET, Items.HOOK, Items.GLASS, Items.DANCE, Items.LEFT_HAND, Items.WRIT]:
+		if item in Items.REVEAL or item in [Items.TICKET, Items.HOOK, Items.GLASS, Items.DANCE, Items.LEFT_HAND, Items.WRIT]:
 			tools.append(item)
 	if phase == Phase.COMPARE:
 		return {"card": selected[1], "tools": tools}
 	var plan := _npc_plan()
+	tools.append_array(planned_reveal(plan.card,plan.skip))
 	if plan.writ:
 		tools.append(Items.WRIT)
 	return {"card": plan.card, "tools": tools}
@@ -256,21 +293,30 @@ func _compare(player_pass: bool) -> void:
 		if skipped[seat]:
 			passes[seat] -= 1
 	var forced: bool = player_pass != npc_pass and used_items[0 if npc_pass else 1].has(Items.WRIT)
+	var revealed := [revealed_card(0),revealed_card(1)] if live_catalog else selected
 	if (player_pass or npc_pass) and not forced:
 		note = "本轮跳过。双方已出的牌和用过的道具均消耗。"
-	elif selected[0] == selected[1]:
+		for seat in 2:
+			if not skipped[seat]: continue
+			var owner := -1
+			if used_items[1-seat].has(Items.CLAIM): owner = 1-seat
+			elif used_items[seat].has(Items.COFFIN): owner = seat
+			if owner >= 0:
+				hands[owner].append(selected[seat])
+				note = "本轮跳过。%s收下%s。" % ["你" if owner == 0 else "对手",Cards.label(selected[seat])]
+	elif revealed[0] == revealed[1]:
 		ties += 1
 		for seat in 2:
 			hands[seat].append(Cards.draw(luck[seat], rng))
-		note = "双方同为%s，平局。各补一张，本轮重新选物、出牌。" % Cards.label(selected[0])
+		note = "双方同为%s，平局。各补一张，本轮重新选物、出牌。" % Cards.label(revealed[0])
 		if forced:
 			note = "跳过被否决。" + note
 		_draft()
 		return
 	else:
-		var winner := 0 if selected[0] > selected[1] else 1
+		var winner := 0 if revealed[0] > revealed[1] else 1
 		scores[winner] += 1
-		note = "%s 对 %s。%s赢一分。" % [Cards.label(selected[0]), Cards.label(selected[1]), "你" if winner == 0 else "对手"]
+		note = "%s 对 %s。%s赢一分。" % [Cards.label(revealed[0]), Cards.label(revealed[1]), "你" if winner == 0 else "对手"]
 		if forced:
 			note = "跳过被否决。" + note
 		if scores[winner] == goal:
@@ -296,6 +342,9 @@ func can_choose(action: String) -> bool:
 	if phase == Phase.OBSERVE and action == "cards":
 		return true
 	if phase == Phase.COMPARE:
+		if action.begins_with("reveal:"):
+			var item := action.trim_prefix("reveal:")
+			return item in Items.REVEAL and _available(0,item)
 		return action == "compare" or (action == "skip" and can_pass(0)) or (action == "writ" and _available(0, Items.WRIT))
 	if phase == Phase.PICK and targeting.is_empty() and action.begins_with("play_"):
 		return _play_id(action) >= 0
@@ -321,6 +370,7 @@ func options() -> Dictionary:
 		Phase.DRAFT:
 			for i in 4:
 				actions["take_%d" % i] = "选取 " + str(trays[0][i])
+			if _available(0, Items.COAT): actions["coat"] = "挂起错号衣帽牌"
 			if _available(0, Items.GLOVE): actions["glove"] = "使用魔术师手套"
 			if _available(0, Items.SCOPE): actions["scope"] = "用望远镜观察"
 			if _available(0, Items.PURSE): actions["purse"] = "打开夹层钱袋"
@@ -358,6 +408,8 @@ func options() -> Dictionary:
 				actions["red"] = "邀对手与红牌共舞"
 				actions["black"] = "邀对手与黑牌共舞"
 		Phase.COMPARE:
+			for item in Items.REVEAL:
+				if _available(0,item): actions["reveal:"+item] = "暗用"+item
 			if _available(0, Items.WRIT): actions["writ"] = "暗用伪造的弃权书"
 			actions["compare"] = "接受比较"
 			if can_pass(0): actions["skip"] = "跳过这轮（两张出牌均弃置）"
@@ -369,13 +421,18 @@ func options() -> Dictionary:
 func choose(action: String) -> bool:
 	if not can_choose(action):
 		return false
+	if action.begins_with("reveal:"):
+		_spend(0,action.trim_prefix("reveal:"))
+		return true
 	match action:
+		"coat": _spend(0, Items.COAT)
 		"glove": _use_draft_tool(0, Items.GLOVE)
 		"scope": _use_draft_tool(0, Items.SCOPE)
 		"purse": _use_draft_tool(0, Items.PURSE)
 		"cards":
 			for seat in 2:
-				_add_item(seat, trays[seat][choices[seat]])
+				var source := 1-seat if used_items[0].has(Items.COAT) != used_items[1].has(Items.COAT) else seat
+				_add_item(seat, trays[source][choices[source]])
 			phase = Phase.PICK
 			_npc_prepare()
 		"glass": targeting = Items.GLASS

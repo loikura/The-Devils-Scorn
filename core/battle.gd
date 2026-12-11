@@ -152,8 +152,11 @@ var chapter_depth := 0
 var pending_borrow := ""
 var borrowed_turn := false
 
+func enemy_health(base: int) -> int:
+	return base + ceili(base * 0.25 * chapter_depth)
+
 func _new_unit(id: String, title: String, side: int, weapon: String, health: int, priority: int = 0) -> void:
-	if side == 1: health += ceili(health * 0.25 * chapter_depth)
+	if side == 1: health = enemy_health(health)
 	units[id] = {"name": title, "side":side, "weapon":weapon, "hp":health, "max_hp":health,
 		"guard":3 if weapon == "shield" else 0, "ammo":2, "toxin":0, "supplies":1, "priority":priority, "hits":0}
 	lines[side].append(id)
@@ -582,6 +585,7 @@ func options() -> Dictionary:
 	if weapon != "gun" or user.ammo > 0:
 		_attack_options(out, "basic", WEAPONS[weapon][0] + "普攻", 1, WEAPONS[weapon][1])
 	if weapon == "gun" and user.ammo < 2: out["reload"] = "装填至两发（1 点）"
+	if rules_version >= 15: out.merge(preload("res://core/night_goods.gd").battle_actions(self))
 	if modern: out.merge(skill_actions())
 	else: _skill_options(out)
 	out["defend"] = "防御（1 点，获得 %d 护盾）" % defense_gain(user)
@@ -676,6 +680,7 @@ func choose(action: String) -> bool:
 			unit.supplies -= 1
 			if modern and rules_version >= 12: roster[turn].items.erase("备用止血包")
 			ap -= 1
+		"relic": preload("res://core/night_goods.gd").use_in_battle(self,args[1],args[2])
 		"escape":
 			if flight == null and turn != "patient" and not afflicted(turn,"怠惰"): roster[turn].fear = mini(100, int(roster[turn].fear) + 5)
 			ap = 0
@@ -842,9 +847,9 @@ func summary() -> String:
 		var order := []
 		for id in formation: order.append(roster[id].name)
 		var foe := "刀剑（钩爪已被偷走）" if stolen else "钩爪（专打末位）"
-		if creature == "bell_warden": return "驿道收钟人 · 44 生命。钟声打全队，每次行动的第五响额外 +6。缴械能截断连响。"
-		if creature != "": return "%s · %d 生命。" % [Creatures.ENEMIES[creature][0],Creatures.ENEMIES[creature][2]]
-		if trial: return "先判官 · 30 生命。每轮公布一条禁令，违令者在先判官行动时受 4 点伤害。首轮%s。" % ("禁令已撤销" if first_decree_void else "禁止防御")
+		if creature == "bell_warden": return "驿道收钟人 · %d 生命。钟声打全队，每次行动的第五响额外 +6。缴械能截断连响。" % enemy_health(44)
+		if creature != "": return "%s · %d 生命。" % [Creatures.ENEMIES[creature][0],enemy_health(Creatures.ENEMIES[creature][2])]
+		if trial: return "先判官 · %d 生命。每轮公布一条禁令，违令者在先判官行动时受 4 点伤害。首轮%s。" % [enemy_health(30),"禁令已撤销" if first_decree_void else "禁止防御"]
 		if witness: return "证人调走提灯弩手。敌阵为持盾侍卫、守门首领，本战没有灯盾。"
 		if mirror:
 			var tell := " 首轮看穿「%s」：对位镜像可预支 1 点抢攻一次。被看穿者再重复会落空。%s" % [prediction,break_read_hint()] if prediction != "" else ""
@@ -852,8 +857,8 @@ func summary() -> String:
 		if merchant != "": return shop_warning(merchant) if rules_version >= 12 else "商人拔出了随身匕首。"
 		if cart_fight or gate_fight:
 			var identity := "走私犯" if cart_fight else "岗哨守卫"
-			return "敌阵　%s · 26 血，%s。\n已选阵位　%s" % [identity, "会连续进攻" if enraged or gate_fight else "会留力防御", " → ".join(order)]
-		return "敌阵　持盾侍卫（3 点） → 提灯弩手（4 点） → 守门首领·%s（5 点，54 血）\n提灯弩手存活时每轮开始为首领提供 6 盾。\n装备　%s\n已选阵位　%s" % [foe, "、".join(kit), " → ".join(order)]
+			return "敌阵　%s · %d 血，%s。\n已选阵位　%s" % [identity,enemy_health(26), "会连续进攻" if enraged or gate_fight else "会留力防御", " → ".join(order)]
+		return "敌阵　持盾侍卫（3 点） → 提灯弩手（4 点） → 守门首领·%s（5 点，%d 血）\n提灯弩手存活时每轮开始为首领提供 6 盾。\n装备　%s\n已选阵位　%s" % [foe,enemy_health(54), "、".join(kit), " → ".join(order)]
 	var rows := ["第 %d 轮　%s行动　剩余 %d / %d 点" % [round_no, units[turn].name, ap, units[turn].max_ap]]
 	if trial:
 		rows.append("侧门已闩上。" if court_door else "侧门开着。道具栏可花 2 点闩门，否则先判官倒下时被告会逃走。")

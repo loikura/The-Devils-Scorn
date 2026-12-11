@@ -1,6 +1,6 @@
 extends RefCounted
 ## One seeded run. The UI submits only actions returned by options().
-enum Stage { GATE, ALTAR, BOSS, SELECT_FIGHTER, SUCCESSION, END, TABLE, BATTLE, WAYPOINT, ROAD, CART, ORIGIN, SPOILS, PURCHASE, SHOP, VERDICT, LETTER, CREATURE, FORK, CHAPTER_CHOICE }
+enum Stage { GATE, ALTAR, BOSS, SELECT_FIGHTER, SUCCESSION, END, TABLE, BATTLE, WAYPOINT, ROAD, CART, ORIGIN, SPOILS, PURCHASE, SHOP, VERDICT, LETTER, CREATURE, FORK, CHAPTER_CHOICE, CABINET }
 const Curses = preload("res://core/curses.gd")
 const ForkMap = preload("res://core/fork_map.gd")
 const RoadCreatures = preload("res://core/road_creatures.gd")
@@ -98,7 +98,7 @@ func replay_record() -> Dictionary:
 
 func _init(run_seed: int = 1, inherited := "", story := false) -> void:
 	if story:
-		rules_version = 14
+		rules_version = 15
 		chapters = Chapters.new(run_seed)
 	initial_pledge = inherited
 	pledge = inherited
@@ -241,6 +241,7 @@ func can_choose(action: String) -> bool:
 	if stage == Stage.FORK and not (action.begins_with("wear:") or action.begins_with("remove:") or action.begins_with("revise:")): return road.fork_map.choices().has(action)
 	if action == "back_fork": return stage == Stage.ALTAR and road != null and road.fork_map != null
 	if stage == Stage.CREATURE: return road.creatures.choices(self).has(action)
+	if stage == Stage.CABINET: return road.goods.choices(self).has(action)
 	if stage == Stage.LETTER: return road.mail_case.choices(self).has(action)
 	if stage == Stage.VERDICT: return verdict_options().has(action)
 	if stage == Stage.ALTAR and road and road.fork_map and road.fork_map.nearby() == "fork_rest":
@@ -296,6 +297,7 @@ func options() -> Dictionary:
 		return {forced_fight():caption}
 	if stage == Stage.FORK: return road.fork_map.choices()
 	if stage == Stage.CREATURE: return road.creatures.choices(self)
+	if stage == Stage.CABINET: return road.goods.choices(self)
 	if stage == Stage.LETTER: return road.mail_case.choices(self)
 	if stage == Stage.VERDICT: return verdict_options()
 	if stage == Stage.ALTAR and road and road.fork_map and road.fork_map.nearby() == "fork_rest":
@@ -381,7 +383,7 @@ func choose(action: String) -> bool:
 			if road.fork_map and action in ["visit:altar","visit:fork_out"]: pass
 			elif action == "visit:fork_shrine": start_purchases("altar")
 			elif action == "visit:fork_rest": pass
-			elif chapters and action in ["visit:watch","visit:ash"]: pass
+			elif chapters and action in ["visit:watch","visit:ash","visit:cabinet"]: pass
 			elif chapters and action == "visit:boss" and stage == Stage.FORK: pass
 			elif action.begins_with("visit:"):
 				var stop := action.trim_prefix("visit:")
@@ -427,6 +429,11 @@ func begin_chapter(region: String) -> void:
 	road.chapter = region
 	road.finale = Chapters.FINALS.get(region,"")
 	road.market = market
+	if rules_version >= 15:
+		road.goods = Road.Goods.new(layout_seed)
+		road.has_cabinet = chapters.visited.size() == 1 or posmod(layout_seed,4) == 0
+		market.stocks.pawn.append(road.goods.offers[1])
+		market.stocks.dealer.append(road.goods.offers[2])
 	road.mail_case = Letter.new()
 	road.roll_landmarks(layout_seed)
 	road.creatures = RoadCreatures.new(layout_seed)
@@ -515,6 +522,11 @@ func _choose(action: String) -> bool:
 				road.creatures.resolve("bell_warden",false)
 				events.append("收钟人把失铃系回钟架，让出出口。")
 				stage = Stage.ROAD
+		return true
+	if stage == Stage.CABINET:
+		if not can_choose(action): return false
+		history.append(action)
+		road.goods.choose(self,action)
 		return true
 	if stage == Stage.LETTER:
 		if not can_choose(action): return false
@@ -910,7 +922,7 @@ func start_table(target: String, difficulty: int, actor: String, source := -1) -
 	wager_source = stage if source < 0 else source
 	wager_target = target
 	var rival := {"luck": 50, "fraud": difficulty * 20, "hidden_tray": difficulty == 3}
-	table = Table.new(rng, difficulty, members[actor], rival)
+	table = Table.new(rng, difficulty, members[actor], rival, false, rules_version >= 15)
 	stage = Stage.TABLE
 
 func wager_is_fatal() -> bool:
@@ -1003,6 +1015,7 @@ func pay_theft_penalty() -> void:
 func start_battle(has_hook: bool) -> void:
 	battle = Battle.new(members, leader, has_hook, rng)
 	battle.rules_version = rules_version
+	if rules_version >= 15 and members.size() == 1: battle.formation = members.keys()
 	if road: battle.flight = road.creatures
 	if road and modern_run() and rules_version >= 13:
 		if stage == Stage.BOSS: battle.contact = "boss"
