@@ -43,7 +43,7 @@ func verify() -> void:
 	change_scene_to_file("res://Start.tscn")
 	await scene_changed
 	var home = current_scene
-	expect(home.get_node("Menu").get_child_count() == 4,"three home actions plus title")
+	expect(home.get_node("Menu").get_child_count() == 5,"title, start, tutorial, settings and exit")
 	home.get_node("Menu/Settings").pressed.emit()
 	var overlays = home.panels
 	var s = overlays.settings
@@ -121,10 +121,24 @@ func verify() -> void:
 	tap(KEY_F)
 	expect(ui.game.stage == ui.Run.Stage.CART,"gameplay input restored")
 	var patience_before: Dictionary = ui.game.road.patience.duplicate()
-	click_text(ui.box,"Wager for a reward")
+	var row_titles := []
+	for b in ui.box.find_children("*","Button",true,false):
+		if b.has_meta("encounter_action") and b.is_visible_in_tree():
+			row_titles.append(b.text)
+			if b.text == "Wager": expect(b.tooltip_text.is_empty(),"wager entry does not reveal the reward")
+	expect(row_titles == ["Fight","Trade","Talk","Wager","Leave"],"encounter action order in English")
+	p.set_language("zh")
+	row_titles.clear()
+	for b in ui.box.find_children("*","Button",true,false):
+		if b.has_meta("encounter_action") and b.is_visible_in_tree():
+			row_titles.append(b.text)
+	expect(row_titles == ["战斗","交易","交流","赌博","逃走"],"short Chinese labels and exit last")
+	expect(ui.game.road.patience == patience_before,"language switch costs no patience")
+	p.set_language("en")
+	click_text(ui.box,"Wager")
 	await process_frame
 	expect(ui.game.stage == ui.Run.Stage.SELECT_FIGHTER and ui.game.table == null,"enter selection before dealing")
-	click_text(ui.box,"Pickpocket takes the seat")
+	click_text(ui.box,"Pickpocket")
 	expect(ui.game.stage == ui.Run.Stage.TABLE and ui.game.wager_actor == "thief" and ui.game.road.patience == patience_before,"seating is free in the playable UI")
 	before = ui.game.replay_record()
 	tap(KEY_I)

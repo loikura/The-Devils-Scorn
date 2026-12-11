@@ -31,7 +31,7 @@ const RANDOM_POOL := ["纸","笔",LESSON,"干粮","磨刀石","铁扣腕带","�
 
 const COMMON := ["落井下石","屏息待机","虚晃一招"]
 const FIXED := {"scavenger":"碎石","sheriff":"枪械","thief":"匕首","pacifist":"盾牌","judge":"锤钝","patient":"匕首","swindler":"匕首","plague":"毒药","smuggler":"刀剑"}
-const SKILL_ITEMS := {"止摆销":"封门","退件戳":"撤销处分","送葬钩":"勾回末席","守门人的门闩":"封门"}
+const SKILL_ITEMS := {"昨日遗落的怀表":"此刻归你","止摆销":"封门","退件戳":"撤销处分","送葬钩":"勾回末席","守门人的门闩":"封门"}
 const STAMP := "错印勘误章"
 const NEW_POOL := ["纸","笔",LESSON,"干粮","锈迹斑斑的袖剑","愚者的盾牌","苦艾药膏","备用止血包","送葬钩",STAMP,"盗贼手套","职业骗子手册",BELL]
 

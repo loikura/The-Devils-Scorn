@@ -148,7 +148,12 @@ func formations() -> Array:
 			choices.append(order)
 	return choices
 
+var chapter_depth := 0
+var pending_borrow := ""
+var borrowed_turn := false
+
 func _new_unit(id: String, title: String, side: int, weapon: String, health: int, priority: int = 0) -> void:
+	if side == 1: health += ceili(health * 0.25 * chapter_depth)
 	units[id] = {"name": title, "side":side, "weapon":weapon, "hp":health, "max_hp":health,
 		"guard":3 if weapon == "shield" else 0, "ammo":2, "toxin":0, "supplies":1, "priority":priority, "hits":0}
 	lines[side].append(id)
@@ -266,6 +271,8 @@ func _next_actor() -> void:
 		if queue.is_empty():
 			_new_round()
 		turn = queue.pop_front()
+		borrowed_turn = turn == pending_borrow
+		pending_borrow = ""
 		var unit: Dictionary = units[turn]
 		if unit.hp <= 0:
 			continue
@@ -439,6 +446,7 @@ func _attack(move: String, target: String) -> void:
 		_hit(target, power)
 		return
 	if basic:
+		if user.side == 1 and not mirror: damage += chapter_depth
 		if reach != "all" and user.erase("framed"):
 			var intercept := _ally_ahead(turn)
 			if not intercept.is_empty():
@@ -462,6 +470,10 @@ func _attack(move: String, target: String) -> void:
 		affected = living(1) + living(0)
 		affected.erase(turn)
 	for victim in affected:
+		if basic and rules_version >= 14 and user.side == 1 and roster.has(victim) and reach != "all" and affected.size() == 1:
+			if rng.randi_range(0,999) < clampi(roster[victim].fear,0,100):
+				journal.append("%s闪过攻击。" % units[victim].name)
+				continue
 		var enemy: Dictionary = units[victim]
 		if basic and rules_version >= 12 and merchant == "pawn" and turn == "boss" and user.guard > 0: damage += PAWN_INTEREST
 		if basic and weapon == "hammer": enemy.guard = maxi(0, int(enemy.guard) - 3)
@@ -714,6 +726,7 @@ func skill_actions() -> Dictionary:
 	for i in names.size():
 		var skill: String = names[i]
 		var info: Array = Skills.DATA[skill]
+		if skill == "此刻归你" and borrowed_turn: continue
 		if ap < info[0]: continue
 		for target in Skills.targets(self,skill):
 			var title: String = "全体" if target == "all" else units[target].name

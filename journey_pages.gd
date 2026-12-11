@@ -1,5 +1,6 @@
 extends VBoxContainer
 signal changed
+signal item_used(action: String, owner: String)
 var game
 var section := ""
 var prefs
@@ -69,6 +70,7 @@ func show_owner(id: String) -> void:
 	var live_hp: int = game.battle.units[id].hp if game.battle and game.battle.units.has(id) else person.hp
 	line(details,prefs.t("生命 %d/%d　傲慢 %d　怯懦 %d　幸运 %d","HP %d/%d    Pride %d    Fear %d    Luck %d") % [live_hp,person.max_hp,person.pride,person.fear,person.luck])
 	line(details,prefs.t("偷窃 %d　诈骗 %d　色欲 %d","Theft %d    Fraud %d    Lust %d") % [person.get("theft",0),person.get("fraud",0),person.get("lust",0)])
+	if game.chapters: line(details,"单体普攻闪避 %.1f%%" % (person.fear * 0.1))
 	if "sign" in person.skills: line(details,prefs.t("已学会手语","Skill: sign language"))
 	if id == "patient": line(details,prefs.t("独行，无法学习手语","Solitary; cannot learn signing"))
 	if person.has("common"):
@@ -127,10 +129,20 @@ func show_owner(id: String) -> void:
 		for item in groups[category]:
 			var desc: String = prefs.word(item)
 			if game.Items.GIFTS.has(item): desc += prefs.t("　·　恶魔的礼物，绑定个人","    ·    Devil’s gift, bound")
-			if item == game.Road.GLOVE: desc += prefs.t("　·　货车交流中可取桌角的钥匙。","    ·    Lift the corner key while talking at the cart.")
+			if item == game.Road.GLOVE: desc += prefs.t("　·　列车交流时可尝试取钥匙。","    ·    Lift the corner key aboard the train.")
 			elif item == game.Road.VENOM: desc += prefs.t("　·　受邀同桌后使用一次，走私犯死亡，留下余货。","    ·    Use once at the offered meal. The smuggler dies and leaves his stock.")
 			elif item == "磨刀石": desc += prefs.t("　·　装进配饰栏，武器攻击威力 +1。","    ·    Equip in an accessory slot for +1 weapon power.")
 			line(details,"%s  ×%d" % [desc,counts[item]])
+			var action := ""
+			if game.stage == game.Stage.CART and id == game.road.speaker:
+				action = str(preload("res://encounter_actions.gd").PROPS.find_key(item)) if item in preload("res://encounter_actions.gd").PROPS.values() else ""
+				if not game.can_choose(action): action = ""
+			if item == game.Chapters.ASH and id in game.undo_point.get("owners",[]): action = "undo"
+			if action != "":
+				var use := Button.new()
+				use.text = ("撤销 · "+str(game.undo_point.label)) if action == "undo" else prefs.t("使用","Use")
+				use.pressed.connect(item_used.emit.bind(action,id))
+				details.add_child(use)
 	if game.table and id == game.wager_actor:
 		line(details,prefs.t("本场牌桌道具","Current wager items"))
 		var found := false
@@ -164,7 +176,7 @@ func show_map(list: VBoxContainer) -> void:
 	if not road:
 		line(list,prefs.t("此旅程没有驿道记录。","No road is recorded for this run."))
 		return
-	line(list,prefs.t("借火驿道　·　金色箭头是队伍的位置","Ember Road    ·    The gold marker shows your party"))
+	line(list,game.chapters.heading() if game.chapters else prefs.t("借火驿道","Ember Road"))
 	var strip := RouteStrip.new()
 	strip.road = road
 	strip.custom_minimum_size.y = 54

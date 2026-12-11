@@ -39,6 +39,10 @@ func open_page(next: String) -> void:
 		content.remove_child(child)
 		child.queue_free()
 	match page:
+		"tutorial":
+			title(prefs.t("新手教程","Tutorial"))
+			content.add_child(preload("res://tutorial.gd").new())
+			button(prefs.t("返回","Back"),back).grab_focus()
 		"settings":
 			settings = SettingsPage.new()
 			settings.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -49,6 +53,7 @@ func open_page(next: String) -> void:
 			button(prefs.t("继续游戏","Resume"),close_page).grab_focus()
 			button(prefs.t("行囊","Inventory"),open_page.bind("inventory"))
 			button(prefs.t("地图","Map"),open_page.bind("map"))
+			button(prefs.t("新手教程","Tutorial"),open_page.bind("tutorial"))
 			button(prefs.t("设置","Settings"),open_page.bind("settings"))
 			button(prefs.t("返回主页面","Return to title"),open_page.bind("leave"))
 		"leave":
@@ -61,6 +66,18 @@ func open_page(next: String) -> void:
 			view.game = journey.game
 			view.section = page
 			view.changed.connect(journey.draw_screen)
+			view.item_used.connect(func(action: String, owner: String):
+				if action == "undo":
+					var restored = journey.game.undo_as(owner)
+					if restored == null: return
+					if restored.pledge != journey.game.pledge and not journey.PawnLedger.replace_item(journey.pawn_path,journey.game.pledge,restored.pledge): return
+					close_page()
+					journey.game = restored
+					journey.combat_category = ""
+					journey.draw_screen()
+				elif journey.game.stage == journey.Run.Stage.CART and owner == journey.game.road.speaker and journey.game.can_choose(action):
+					close_page()
+					journey.act(action))
 			view.size_flags_vertical = Control.SIZE_EXPAND_FILL
 			content.add_child(view)
 			button(prefs.t("返回游戏","Back to game"),close_page).grab_focus()
@@ -88,7 +105,7 @@ func close_page() -> void:
 	previous_focus = null
 
 func back() -> void:
-	if journey and page in ["settings","leave"]: open_page("menu")
+	if journey and page in ["settings","leave","tutorial"]: open_page("menu")
 	else: close_page()
 
 func _input(event: InputEvent) -> void:
@@ -102,7 +119,7 @@ func _input(event: InputEvent) -> void:
 		if settings: settings.finish()
 		else: back()
 		return
-	if not journey or journey.game.stage == journey.Run.Stage.ORIGIN or page in ["settings","leave"]: return
+	if not journey or journey.game.stage == journey.Run.Stage.ORIGIN or page in ["settings","leave","tutorial"]: return
 	if event.ctrl_pressed or event.alt_pressed or event.shift_pressed or event.meta_pressed: return
 	for action in ["inventory","map","menu"]:
 		if not event.is_action_pressed("journey_" + action): continue

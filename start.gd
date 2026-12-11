@@ -8,6 +8,7 @@ func _ready() -> void:
 	var prefs = get_node("/root/Preferences")
 	panels = Panels.new()
 	add_child(panels)
+	$Menu/Tutorial.pressed.connect(panels.open_page.bind("tutorial"))
 	$Menu/Settings.pressed.connect(panels.open_page.bind("settings"))
 	$Menu/StartGame.pressed.connect(start_game)
 	$Menu/ExitGame.pressed.connect(get_tree().quit)
@@ -17,6 +18,7 @@ func _ready() -> void:
 
 func refresh_text() -> void:
 	var prefs = get_node("/root/Preferences")
+	$Menu/Tutorial.text = prefs.t("新手教程","Tutorial")
 	$Menu/Title.text = prefs.word("恶魔的唾弃")
 	$Menu/StartGame.text = prefs.word("开始游戏")
 	$Menu/Settings.text = prefs.word("设置")

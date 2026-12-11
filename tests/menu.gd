@@ -15,8 +15,15 @@ func press_action(journey, action: String) -> bool:
 		var stop: String = ["gate","altar","boss"][journey.game.road.progress]
 		walk_to(journey, stop)
 	var caption: String = journey.game.options().get(action, "")
-	for button in journey.box.find_children("*", "Button", true, false):
-		if not caption.is_empty() and button.text == caption:
+	var buttons: Array = journey.box.find_children("*", "Button", true, false)
+	if action in journey.EncounterActions.BETS:
+		for button in buttons:
+			if button.get_meta("encounter_action","") == "wagers":
+				var before: Dictionary = journey.game.replay_record()
+				button.button_pressed = true
+				expect(journey.game.replay_record() == before,"viewing stakes costs nothing")
+	for button in buttons:
+		if button.is_visible_in_tree() and not caption.is_empty() and (button.text == caption or button.get_meta("encounter_action","") == action or button.tooltip_text == caption):
 			button.pressed.emit()
 			return true
 	expect(false, "Missing action button: " + action)

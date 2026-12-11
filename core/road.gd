@@ -1,12 +1,19 @@
 extends RefCounted
 ## Landmark arrivals and table decisions are recorded. Walking between them is cosmetic.
-const STOPS := {"imp":1290., "toll":2175., "bell_warden":2265., "post":400., "court":1540., "grave":1860., "cache": 230., "cart": 570., "dealer":840., "pawn":2010., "gate": 1100., "inn":1380., "altar": 1710., "boss": 2350.}
-const NAMES := {"imp":"无心小鬼","toll":"截票差役","bell_warden":"驿道收钟人","post":"渡鸦邮局","court":"昨日法庭","grave":"预葬墓园 · 拓印台","dealer":"奸商摊位","pawn":"当铺","cache":"遗落的行囊","cart":"走私货车","gate":"无声岗哨","inn":"驿站","altar":"岔路祭坛","boss":"终点门楼"}
+const STOPS := {"watch":735., "ash":970., "imp":1290., "toll":2175., "bell_warden":2265., "post":400., "court":1540., "grave":1860., "cache": 230., "cart": 570., "dealer":840., "pawn":2010., "gate": 1100., "inn":1380., "altar": 1710., "boss": 2350.}
+const NAMES := {"watch":"遗落的怀表","ash":"灰里的指印","imp":"无心小鬼","toll":"截票差役","bell_warden":"驿道收钟人","post":"渡鸦邮局","court":"昨日法庭","grave":"预葬墓园 · 拓印台","dealer":"奸商摊位","pawn":"当铺","cache":"遗落的行囊","cart":"熄火的蒸汽列车","gate":"无声岗哨","inn":"驿站","altar":"岔路祭坛","boss":"终点门楼"}
 const KEY := "侧门铜钥匙"
 const TIP := "情报·岗哨交班暗号"
 const MANUAL := "职业骗子手册"
 const GLOVE := "盗贼手套"
 const VENOM := "寂宴印"
+var chapter := ""
+var finale := ""
+var depth := 0.0
+var heading := 0.0
+var watch_available := true
+var ash_available := false
+var revisited := false
 var market
 var creatures
 var fork_map
@@ -65,7 +72,7 @@ func take_rest(game) -> void:
 
 func limit() -> float:
 	if creatures and progress == 2 and not creatures.toll_clear: return STOPS.toll+25.
-	if creatures and progress == 2 and not creatures.bell_clear: return STOPS.bell_warden+25.
+	if creatures and progress == 2 and finale == "" and not creatures.bell_clear: return STOPS.bell_warden+25.
 	return [STOPS.gate + 35., STOPS.altar + 35., STOPS.boss + 35.][progress]
 
 func crossed_blocker(before: float, after: float) -> String:
@@ -76,11 +83,19 @@ func crossed_blocker(before: float, after: float) -> String:
 	return ""
 
 func stop_name(stop: String) -> String:
+	if chapter != "" and stop == "boss": return "终章门楼" if finale != "" else "章末岔路"
 	if creatures and stop == "altar": return "岔路入口"
 	if creatures and creatures.swift.has(stop): return str(NAMES[stop])+" · 疾速"
 	return NAMES[stop]
 
 func visible_on_map(stop: String) -> bool:
+	if stop == "watch": return chapter != "" and finale == "" and watch_available
+	if stop == "ash": return chapter != "" and ash_available
+	if chapter != "":
+		if stop == "altar" or (stop == "bell_warden" and finale != ""): return false
+		if stop == "post": return chapter == "借火驿道"
+		if stop == "court": return chapter == "昨日法庭"
+		if stop == "grave": return chapter == "预葬墓园"
 	if stop in ["imp","toll","bell_warden"]: return creatures != null
 	if stop == "cache": return has_cache
 	if stop in ["dealer","pawn"]: return market != null and stop in shops
@@ -88,6 +103,8 @@ func visible_on_map(stop: String) -> bool:
 	return stop != "inn" or has_inn
 
 func accessible(stop: String) -> bool:
+	if not visible_on_map(stop): return false
+	if stop in ["watch","ash"]: return STOPS[stop] <= limit()
 	if creatures:
 		if not STOPS.has(stop) or STOPS[stop] > limit(): return false
 		if stop == "bell_warden": return progress == 2 and creatures.toll_clear and not creatures.bell_clear
@@ -107,7 +124,8 @@ func accessible(stop: String) -> bool:
 
 func nearby() -> String:
 	for stop in STOPS:
-		if accessible(stop) and absf(x - STOPS[stop]) <= 72.0: return stop
+		if accessible(stop) and absf(x - STOPS[stop]) <= 72.0:
+			if chapter.is_empty() or Vector2(x-STOPS[stop],depth*60.).length() <= 76.: return stop
 	return ""
 
 func collect(game, recipient: String) -> void:
@@ -155,7 +173,7 @@ func choices(game) -> Dictionary:
 				out.intimidate = "交流 · 出示碑拓，叫出守门人的名字"
 			if mail_case and mail_case.SEAT in person.items: out.call_witness = "出示证人席牌，调走提灯弩手后开战"
 		game.Stage.CART:
-			if not game.origin_id.is_empty(): out["cart_wager"] = "赌博 · 赢一项回报"
+			if not game.origin_id.is_empty(): out["cart_wager"] = "赌博"
 			if tab != "talk" and speaker != "patient": out["talk"] = "交流（支付 3 生命）" if game.Curses.has(person,"色欲") else "交流"
 			if tab != "trade": out["trade"] = "交易（支付 3 生命，货物免金币）" if game.Curses.has(person,"色欲") else "交易"
 			if tab == "trade":
@@ -200,6 +218,14 @@ func act(action: String, game) -> void:
 			if game.members.has(seated.get(stop, "")): speaker = seated[stop]
 			seated[stop] = speaker
 		match stop:
+			"watch":
+				watch_available = false
+				game.receive(speaker,[game.Chapters.WATCH])
+				game.events.append("你收起了那块仍在走的怀表。")
+			"ash":
+				ash_available = false
+				game.receive(speaker,[game.Chapters.ASH])
+				game.events.append("你从旧脚印里捻起一撮悔笔。")
 			"imp","toll","bell_warden": game.stage = game.Stage.CREATURE
 			"post","court","grave":
 				mail_case.site = stop

@@ -1,6 +1,6 @@
 extends RefCounted
 ## One seeded run. The UI submits only actions returned by options().
-enum Stage { GATE, ALTAR, BOSS, SELECT_FIGHTER, SUCCESSION, END, TABLE, BATTLE, WAYPOINT, ROAD, CART, ORIGIN, SPOILS, PURCHASE, SHOP, VERDICT, LETTER, CREATURE, FORK }
+enum Stage { GATE, ALTAR, BOSS, SELECT_FIGHTER, SUCCESSION, END, TABLE, BATTLE, WAYPOINT, ROAD, CART, ORIGIN, SPOILS, PURCHASE, SHOP, VERDICT, LETTER, CREATURE, FORK, CHAPTER_CHOICE }
 const Curses = preload("res://core/curses.gd")
 const ForkMap = preload("res://core/fork_map.gd")
 const RoadCreatures = preload("res://core/road_creatures.gd")
@@ -53,6 +53,9 @@ const DEFINITIONS := {
 	Stage.ALTAR: Encounters.ALTAR,
 	Stage.BOSS: Encounters.BOSS,
 }
+const Chapters = preload("res://core/chapters.gd")
+var chapters: Chapters
+var undo_point := {}
 const REPLAY_VERSION := 13
 # Interim tuning for the existing death/loot prototype until a damage rule is chosen.
 const ITEM_BREAK_PERCENT := 30
@@ -84,11 +87,19 @@ var history: Array[String] = []
 func replay_record() -> Dictionary:
 	var record := {"version": rules_version, "seed": initial_seed, "actions": history.duplicate()}
 	if initial_pledge != "": record["pledge"] = initial_pledge
-	if road: record["road_x"] = road.x
+	if road:
+		record["road_x"] = road.x
+		if chapters:
+			var area = road.fork_map if stage == Stage.FORK else road
+			record["depth"] = area.depth
+			record["heading"] = area.heading
 	if stage == Stage.FORK: record["fork_x"] = road.fork_map.x
 	return record
 
-func _init(run_seed: int = 1, inherited := "") -> void:
+func _init(run_seed: int = 1, inherited := "", story := false) -> void:
+	if story:
+		rules_version = 14
+		chapters = Chapters.new(run_seed)
 	initial_pledge = inherited
 	pledge = inherited
 	redeemable = inherited != ""
@@ -117,17 +128,22 @@ func modern_run() -> bool:
 	return rules_version >= 10 and not origin_id.is_empty()
 
 func kill_targets() -> Array:
+	if chapters and road:
+		var targets := ["cart","gate","imp","toll"] + road.shops
+		if road.finale == "": targets.append("bell_warden")
+		if road.visible_on_map("court"): targets.append_array(["court","defendant"])
+		return targets
 	if road and rules_version >= 12 and modern_run():
 		return ["cart","gate","court","defendant"] + road.shops + (["imp","toll","bell_warden"] if road.creatures else [])
 	return KILLABLE_ROAD + ["court","defendant"] if road and road.mail_case else KILLABLE_ROAD
 
 func all_dead_before_gate() -> bool:
-	return kill_targets().all(func(id): return killed.has(id))
+	return (chapters == null or chapters.prior_all_killed) and kill_targets().all(func(id): return killed.has(id))
 
 func record_kill(id: String) -> void:
 	if not modern_run() or killed.has(id): return
 	killed[id] = true
-	if killed.size() == BLOOD_THRESHOLD+1: events.append("队伍染上嗜血成性。遇人时可能只能动武。")
+	if killed.size() + (chapters.prior_kills if chapters else 0) == BLOOD_THRESHOLD+1: events.append("队伍染上嗜血成性。遇人时可能只能动武。")
 
 func forced_fight() -> String:
 	if not modern_run() or not blood_lock: return ""
@@ -220,6 +236,7 @@ func clear_passage(place: String) -> void:
 	stage = Stage.ROAD
 
 func can_choose(action: String) -> bool:
+	if stage == Stage.CHAPTER_CHOICE: return chapter_choices().has(action)
 	if forced_fight() != "": return action == forced_fight()
 	if stage == Stage.FORK and not (action.begins_with("wear:") or action.begins_with("remove:") or action.begins_with("revise:")): return road.fork_map.choices().has(action)
 	if action == "back_fork": return stage == Stage.ALTAR and road != null and road.fork_map != null
@@ -273,6 +290,7 @@ func forbids(action: String) -> bool:
 	return who == "judge" and (action.begins_with("wager_") or action == "steal_hook")
 
 func options() -> Dictionary:
+	if stage == Stage.CHAPTER_CHOICE: return chapter_choices()
 	if forced_fight() != "":
 		var caption := "迎战镜像队伍" if stage == Stage.BOSS and all_dead_before_gate() else "嗜血成性 · 战斗"
 		return {forced_fight():caption}
@@ -341,12 +359,30 @@ func has_skill(skill: String) -> bool:
 	return false
 
 func choose(action: String) -> bool:
+	if action.begins_with("burn_ash:"):
+		var owner := action.trim_prefix("burn_ash:")
+		if not chapters or not members.has(owner) or not Chapters.ASH in members[owner].items: return false
+		members[owner].items.erase(Chapters.ASH)
+		history.append(action)
+		undo_point.clear()
+		events.append("悔笔化尽，上一步已经撤销。")
+		return true
+	var checkpoint := {}
+	if chapters and road:
+		var carriers := members.keys().filter(func(id): return Chapters.ASH in members[id].items)
+		if not carriers.is_empty():
+			var area = road.fork_map if stage == Stage.FORK else road
+			checkpoint = {"count":history.size(),"owners":carriers,"x":road.x,"fork":road.fork_map.x,"in_fork":stage == Stage.FORK,"depth":area.depth,"heading":area.heading,"label":str(options().get(action,action))}
+	var previous := stage
 	var accepted := _choose(action)
+	if accepted and chapters: undo_point = checkpoint
 	if accepted and road:
 		if not origin_id.is_empty():
 			if road.fork_map and action in ["visit:altar","visit:fork_out"]: pass
 			elif action == "visit:fork_shrine": start_purchases("altar")
 			elif action == "visit:fork_rest": pass
+			elif chapters and action in ["visit:watch","visit:ash"]: pass
+			elif chapters and action == "visit:boss" and stage == Stage.FORK: pass
 			elif action.begins_with("visit:"):
 				var stop := action.trim_prefix("visit:")
 				if road.creatures and stop in road.creatures.BLOCKERS:
@@ -360,16 +396,88 @@ func choose(action: String) -> bool:
 		if (stage == Stage.ALTAR and road.progress == 0) or (stage == Stage.BOSS and road.progress == 1):
 			road.progress += 1
 			stage = Stage.ROAD
+	if accepted and chapters and road:
+		if stage == Stage.ROAD and road.progress == 1: road.progress = 2
+		if stage == Stage.BOSS and previous in [Stage.ALTAR,Stage.WAYPOINT,Stage.SELECT_FIGHTER,Stage.TABLE] and road.npc != "boss":
+			var fork_stop: String = road.fork_map.nearby()
+			if fork_stop != "": road.fork_map.spent[fork_stop] = true
+			stage = Stage.FORK
 	return accepted
 
+func chapter_choices() -> Dictionary:
+	var choices := {}
+	for region in chapters.offered: choices["chapter:"+str(region)] = region
+	var gain := 0 if leader == "patient" else mini(5,100-int(members[leader].fear))
+	choices["return_chapter"] = "翻回上一章（队长怯懦 +%d）" % gain
+	return choices
+
+func begin_chapter(region: String) -> void:
+	if road:
+		chapters.prior_all_killed = all_dead_before_gate()
+		chapters.prior_kills += killed.size()
+		killed.clear()
+		hostile.clear()
+		enemy_skills.clear()
+		extra_stock = {"gate":[],"boss":["干粮","备用止血包"],"inn":["干粮"],"tavern":["干粮"],"notary":[],"paradise":[]}
+	chapters.visited.append(region)
+	chapters.offered = chapters.names_for_next()
+	var layout_seed := chapters.chapter_seed()
+	market = Market.new()
+	road = Road.new()
+	road.chapter = region
+	road.finale = Chapters.FINALS.get(region,"")
+	road.market = market
+	road.mail_case = Letter.new()
+	road.roll_landmarks(layout_seed)
+	road.creatures = RoadCreatures.new(layout_seed)
+	road.fork_map = ForkMap.new(road.rare_branch)
+	road.fork_map.NAMES.fork_out = "章节岔路"
+	extra_stock.gate = road.creatures.lots.gate
+	road.stock.append("干粮")
+	road.speaker = leader
+	stage = Stage.ROAD
+	blood_lock = false
+	events.append(chapters.heading())
+
+func undo_as(owner: String):
+	if not undo_point.get("owners",[]).has(owner) or not members.has(owner) or not Chapters.ASH in members[owner].items: return null
+	var record := {"version":rules_version,"seed":initial_seed,"pledge":initial_pledge,"actions":history.slice(0,undo_point.count),"road_x":undo_point.x,"depth":undo_point.depth,"heading":undo_point.heading}
+	if undo_point.in_fork: record.fork_x = undo_point.fork
+	var result: Dictionary = load("res://core/replay.gd").restore(record)
+	if not result.has("run") or not result.run.choose("burn_ash:"+owner): return null
+	return result.run
+
 func _choose(action: String) -> bool:
+	if stage == Stage.CHAPTER_CHOICE:
+		if not can_choose(action): return false
+		history.append(action)
+		if action == "return_chapter":
+			var captain: Dictionary = members[leader]
+			var cost := 0 if leader == "patient" else mini(5,100-int(captain.fear))
+			captain.fear += cost
+			if not road.revisited: road.ash_available = (chapters.chapter_seed() % 2 == 0)
+			road.revisited = true
+			road.x = road.STOPS.boss-100.
+			blood_lock = false
+			stage = Stage.ROAD
+			events.append("重返%s，%s怯懦 +%d。" % [road.chapter,captain.name,cost])
+		else: begin_chapter(action.trim_prefix("chapter:"))
+		return true
+	if chapters and stage == Stage.ROAD and action == "visit:boss" and road.finale == "":
+		if not can_choose(action): return false
+		history.append(action)
+		road.x = road.STOPS.boss
+		road.watch_available = false
+		road.fork_map.x = 45.
+		stage = Stage.FORK
+		return true
 	if forced_fight() != "" and action != forced_fight(): return false
 	if stage == Stage.FORK and action.begins_with("visit:"):
 		if not can_choose(action): return false
 		history.append(action)
 		var stop := action.trim_prefix("visit:")
 		road.fork_map.x = road.fork_map.STOPS[stop]
-		stage = Stage.BOSS if stop == "fork_out" else Stage.ALTAR
+		stage = (Stage.CHAPTER_CHOICE if chapters else Stage.BOSS) if stop == "fork_out" else Stage.ALTAR
 		return true
 	if action == "back_fork":
 		if not can_choose(action): return false
@@ -429,6 +537,9 @@ func _choose(action: String) -> bool:
 			origin_id = action.trim_prefix("origin:")
 			leader = origin_id
 			members[leader] = Characters.make(leader,rng,rules_version >= 10)
+			if chapters:
+				begin_chapter(chapters.names_for_next().front())
+				return true
 			road = Road.new()
 			if rules_version >= 10: road.market = market
 			if rules_version >= 11: road.mail_case = Letter.new()
@@ -644,7 +755,7 @@ func start_purchases(npc_id: String) -> void:
 		road.obligations_paid.clear()
 		blood_lock = false
 		if npc_id in KILLABLE_ROAD or npc_id in ["boss","court","toll"]:
-			if killed.size() > BLOOD_THRESHOLD and not hostile.has(npc_id):
+			if killed.size() + (chapters.prior_kills if chapters else 0) > BLOOD_THRESHOLD and not hostile.has(npc_id):
 				hostile[npc_id] = rng.randi_range(1,100) <= BLOOD_FORCE_PERCENT
 			blood_lock = hostile.get(npc_id,false)
 		if npc_id == "boss" and all_dead_before_gate():
@@ -748,7 +859,7 @@ func take_prize(action: String) -> void:
 		var item := action.trim_prefix("prize:")
 		road.stock.erase(item)
 		receive(prize_actor,[item])
-	road.closed = "货车遭遇结束"
+	road.closed = "列车遭遇结束"
 	spared = false
 	stage = Stage.ROAD
 
@@ -792,7 +903,7 @@ func choose_wager_player(id: String) -> void:
 		return
 	if wager_target == "duel": challenger = id
 	start_table(wager_target,wager_difficulty,id,wager_source)
-	events.append("%s入座，赌上通行权与性命。" % members[id].name if wager_target == "duel" else "%s入座，开始赌局。" % members[id].name)
+	events.append("%s入座，赌上通行权与性命。" % members[id].name if wager_target == "duel" and not (chapters and wager_source == Stage.BOSS) else "%s入座，开始赌局。" % members[id].name)
 
 func start_table(target: String, difficulty: int, actor: String, source := -1) -> void:
 	wager_actor = actor
@@ -842,6 +953,10 @@ func settle_wager() -> void:
 		var destination := Stage.ALTAR if opponent == "gate" else Stage.BOSS
 		if not table.won:
 			lose_member(challenger, destination)
+		elif opponent == "boss" and chapters:
+			events.append("赢下赌约，提灯弩手退出终战。")
+			start_battle(false)
+			battle.witness = true
 		elif opponent == "boss":
 			finish("你赢下牌战，穿过终点。")
 		else:
@@ -858,7 +973,11 @@ func settle_wager() -> void:
 			events.append("偷取印记成功。")
 		else:
 			pay_theft_penalty()
-		if wager_source == Stage.BOSS:
+		if wager_source == Stage.BOSS and chapters:
+			events.append("首领印记调走了提灯弩手。" if table.won else "偷取失手，守军整队迎战。")
+			start_battle(false)
+			battle.witness = table.won
+		elif wager_source == Stage.BOSS:
 			finish("偷得首领印记，通关。" if table.won else "偷窃失败，失去通关资格。")
 		else:
 			stage = Stage.ALTAR if wager_source == Stage.GATE else Stage.BOSS
@@ -893,6 +1012,8 @@ func start_battle(has_hook: bool) -> void:
 	battle.enemy_skills = enemy_skills
 	battle.attack_counts = attack_counts
 	battle.mirror = modern_run() and stage == Stage.BOSS and all_dead_before_gate()
+	if chapters:
+		battle.chapter_depth = chapters.visited.size()-1
 	if battle.mirror and rules_version >= 11: battle.read_opener()
 	stage = Stage.BATTLE
 

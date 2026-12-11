@@ -11,6 +11,8 @@ var destination := -1.0
 var last_stop := "-"
 var stride := 0.0
 var party_size := 1
+var drag := false
+var target_depth := 0.0
 @onready var prefs = get_node("/root/Preferences")
 
 func _ready() -> void:
@@ -20,9 +22,6 @@ func _ready() -> void:
 	clip_contents = true
 	set_process(false)
 	_update_prompt()
-
-func camera_left() -> float:
-	return clampf(road.x - size.x * 0.40, 0, maxf(0, road.limit() + 140 - size.x))
 
 func interact() -> void:
 	var stop: String = road.nearby()
@@ -37,92 +36,128 @@ func _update_prompt() -> void:
 		last_stop = stop
 		prompt_changed.emit(prefs.t("靠近地点后互动","Approach a landmark") if stop.is_empty() else prefs.t("互动 · ","Interact · ") + prefs.word(road.stop_name(stop)))
 
+func project_ground(pos: Vector2) -> Vector2:
+	var camera_space := (pos - Vector2(road.x,road.depth * 60.)).rotated(-road.heading)
+	return Vector2(size.x * 0.5,size.y * 0.58) + Vector2(camera_space.x,camera_space.y * 0.55)
+
+func ground_at(pixel: Vector2) -> Vector2:
+	var delta := pixel - Vector2(size.x * 0.5,size.y * 0.58)
+	return Vector2(delta.x,delta.y / 0.55).rotated(road.heading) + Vector2(road.x,road.depth * 60.)
+
+func orbit(angle: float) -> void:
+	road.heading = wrapf(road.heading+angle,-PI,PI)
+	queue_redraw()
+
 func _input(event: InputEvent) -> void:
-	if not is_visible_in_tree() or not is_inside_tree(): return
+	if not is_visible_in_tree(): return
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_MIDDLE and not event.pressed: drag = false
+	if event is InputEventMouseMotion and drag:
+		orbit(-event.relative.x * 0.008)
+		get_viewport().set_input_as_handled()
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.is_action_pressed("journey_interact"):
 			get_viewport().set_input_as_handled()
 			interact()
-		elif event.is_action_pressed("journey_walk_left") or event.is_action_pressed("journey_walk_right"):
+		elif event.keycode == KEY_Q: orbit(-PI/8.)
+		elif event.keycode == KEY_R: orbit(PI/8.)
+		elif event.is_action_pressed("journey_walk_left") or event.is_action_pressed("journey_walk_right") or event.keycode in [KEY_W,KEY_S]:
 			destination = -1
 			set_process(true)
-			get_viewport().set_input_as_handled()
 
 func _gui_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+	if not event is InputEventMouseButton: return
+	if event.button_index == MOUSE_BUTTON_MIDDLE:
+		drag = event.pressed
+		accept_event()
+	elif event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
 		grab_focus()
 		accept_event()
-		var target := clampf(camera_left() + event.position.x, 30., road.limit())
-		if not road.nearby().is_empty() and absf(target - road.STOPS[road.nearby()]) < 45:
-			interact()
-		else:
-			destination = target
-			set_process(true)
+		var stop: String = road.nearby()
+		if stop != "":
+			var anchor := project_ground(Vector2(road.STOPS[stop],0))
+			if Rect2(anchor-Vector2(64,105),Vector2(128,125)).has_point(event.position):
+				interact()
+				return
+		var world := ground_at(event.position)
+		destination = clampf(world.x,30.,road.limit())
+		target_depth = clampf(world.y / 60.,-2.,2.)
+		set_process(true)
 
 func _process(delta: float) -> void:
-	var axis := int(Input.is_action_pressed("journey_walk_right")) - int(Input.is_action_pressed("journey_walk_left"))
+	var axis := Input.get_axis("journey_walk_left","journey_walk_right")
+	var forward := int(Input.is_physical_key_pressed(KEY_S))-int(Input.is_physical_key_pressed(KEY_W))
 	var before: float = road.x
-	if axis:
-		road.x = clampf(before + axis * WALK_SPEED * delta, 30, road.limit())
+	var before_depth: float = road.depth
+	var position_2d := Vector2(road.x,road.depth * 60.)
+	var movement := Vector2(axis,forward).normalized().rotated(road.heading)
+	if movement != Vector2.ZERO:
+		position_2d += movement * WALK_SPEED * delta
 	elif destination >= 0:
-		road.x = move_toward(before, destination, WALK_SPEED * delta)
-		if is_equal_approx(road.x, destination): destination = -1
-	if before != road.x:
-		var blocker: String = road.crossed_blocker(before,road.x)
-		if not blocker.is_empty():
-			road.x = road.STOPS[blocker]
-			destination = -1
-			set_process(false)
-			entered.emit("visit:"+blocker)
-			return
-		stride += absf(before - road.x) * .08
+		var goal := Vector2(destination,target_depth * 60.)
+		position_2d = position_2d.move_toward(goal,WALK_SPEED*delta)
+		if position_2d.is_equal_approx(goal): destination = -1
+	road.x = clampf(position_2d.x,30.,road.limit())
+	road.depth = clampf(position_2d.y / 60.,-2.,2.)
+	var blocker: String = road.crossed_blocker(before,road.x)
+	if blocker != "":
+		road.x = road.STOPS[blocker]
+		road.depth = 0.
+		destination = -1
+		set_process(false)
+		entered.emit("visit:"+blocker)
+		return
+	if before != road.x or before_depth != road.depth:
+		stride += before_depth-road.depth + absf(before-road.x)*0.08
 		_update_prompt()
 		queue_redraw()
-	else:
-		set_process(false)
+	elif movement == Vector2.ZERO: set_process(false)
 
-func caption(x: float, y: float, words: String, color := Color.WHITE) -> void:
-	draw_string(ThemeDB.fallback_font, Vector2(x - 76, y), prefs.word(words), HORIZONTAL_ALIGNMENT_CENTER, 152, 15, color)
+func block(center: Vector2, extent: Vector2, height: float, tint: Color) -> void:
+	var base := PackedVector2Array()
+	for corner in [Vector2(-1,-1),Vector2(1,-1),Vector2(1,1),Vector2(-1,1)]:
+		base.append(project_ground(center + corner * extent * 0.5))
+	var roof := PackedVector2Array()
+	for p in base: roof.append(p - Vector2(0,height))
+	for i in 4:
+		var j := (i+1)%4
+		if base[j].x < base[i].x - 0.01:
+			draw_colored_polygon(PackedVector2Array([base[i],base[j],roof[j],roof[i]]),tint.darkened(0.18 if i%2 else 0.35))
+	draw_colored_polygon(roof,tint)
+
+func caption(at: Vector2, value: String, tint: Color) -> void:
+	draw_string(ThemeDB.fallback_font,at-Vector2(94,0),prefs.word(value),HORIZONTAL_ALIGNMENT_CENTER,188,15,tint)
 
 func _draw() -> void:
-	if road == null: return
-	var left := camera_left()
-	draw_rect(Rect2(Vector2.ZERO, size), Color("#303b49"))
-	for layer in 2:
-		var step := 160. - layer * 37.
-		var scroll := fmod(left * (0.2 + layer * .22), step)
-		for i in range(-1, ceili(size.x / step) + 1):
-			var x := i * step - scroll
-			var top := 66. + layer * 39.
-			draw_colored_polygon(PackedVector2Array([Vector2(x-40,GROUND),Vector2(x+43,top),Vector2(x+step+15,GROUND)]), Color("#394450") if layer == 0 else Color("#29333d"))
-	draw_rect(Rect2(0, GROUND, size.x, size.y-GROUND), INK)
-	draw_line(Vector2(0, GROUND), Vector2(size.x, GROUND), Color("#b39772"), 2)
+	if not road: return
+	draw_rect(Rect2(Vector2.ZERO,size),INK)
+	var end := float(road.limit())+160.
+	for z in [-145.,145.]:
+		draw_line(project_ground(Vector2(0,z)),project_ground(Vector2(end,z)),Color("#645c53"),2)
+	var pieces := []
 	for stop in road.STOPS:
-		if not road.visible_on_map(stop): continue
-		var x: float = road.STOPS[stop] - left
-		if x < -85 or x > size.x+85: continue
-		var tint := LAMP if road.accessible(stop) else Color("#838891")
-		if stop == "cart":
-			draw_rect(Rect2(x-44,GROUND-51,88,32), Color("#805e49"))
-			for wheel in [-27,27]: draw_circle(Vector2(x+wheel,GROUND-13),13, INK)
-			draw_line(Vector2(x-44,GROUND-51),Vector2(x+44,GROUND-51),tint,4)
-		elif stop == "cache":
-			draw_rect(Rect2(x-17,GROUND-24,34,23), Color("#826d55"))
+		if road.visible_on_map(stop):
+			var pos := Vector2(road.STOPS[stop],0)
+			var anchor := project_ground(pos)
+			if Rect2(Vector2(-100,-30),size+Vector2(200,150)).has_point(anchor):
+				pieces.append([anchor.y,pos,stop])
+	for i in party_size:
+		var pos := Vector2(road.x-20.*i,road.depth*60.+8.*i)
+		pieces.append([project_ground(pos).y,pos,"party"])
+	pieces.sort_custom(func(a,b): return a[0]<b[0])
+	for piece in pieces:
+		var pos: Vector2 = piece[1]
+		var anchor := project_ground(pos)
+		var id: String = piece[2]
+		if id == "party":
+			draw_circle(anchor-Vector2(0,35),7,LAMP)
+			draw_colored_polygon(PackedVector2Array([anchor-Vector2(0,31),anchor+Vector2(-10,0),anchor+Vector2(10,0)]),Color("#a79980"))
+		elif id == "cart":
+			for z in [-18.,18.]: draw_line(project_ground(pos+Vector2(-88,z)),project_ground(pos+Vector2(88,z)),Color("#9b8c75"),3)
+			block(pos,Vector2(108,34),32,Color("#515a5b"))
+			block(pos+Vector2(-34,0),Vector2(28,36),55,Color("#69615c"))
+			block(pos+Vector2(34,0),Vector2(12,12),57,Color("#323638"))
+			caption(anchor-Vector2(0,72),road.stop_name(id),LAMP)
 		else:
-			for side in [-1,1]: draw_rect(Rect2(x+side*38-4,GROUND-76,9,76),INK)
-			draw_rect(Rect2(x-47,GROUND-84,94,10),tint)
-		var title: String = road.stop_name(stop)
-		if stop == "cart" and not road.closed.is_empty(): title = road.closed
-		if stop == "cache" and road.cached: title = "空行囊"
-		caption(x, GROUND-97, title, tint)
-	var px: float = road.x - left
-	for i in range(1, party_size):
-		var fx := px - i*20
-		draw_circle(Vector2(fx,GROUND-32),6,Color("#8ba0a4"))
-		draw_colored_polygon(PackedVector2Array([Vector2(fx,GROUND-27),Vector2(fx-8,GROUND-2),Vector2(fx+8,GROUND-2)]),Color("#78858b"))
-	draw_circle(Vector2(px,GROUND-40),8,LAMP)
-	draw_colored_polygon(PackedVector2Array([Vector2(px,GROUND-34),Vector2(px-11,GROUND-8),Vector2(px+10,GROUND-8)]),Color("#b3a394"))
-	var sway := sin(stride)*4
-	for leg in [-1,1]:
-		draw_line(Vector2(px,GROUND-12),Vector2(px+leg*(5+sway),GROUND),LAMP,3)
-	caption(px, GROUND+29, "队伍", LAMP)
+			var small := id in ["watch","ash","cache"]
+			block(pos,Vector2(20,14) if small else Vector2(44,26),14 if small else 44,Color("#685e52"))
+			caption(anchor-Vector2(0,30 if small else 60),road.stop_name(id),LAMP if road.accessible(id) else Color("#8d8981"))
