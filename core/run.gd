@@ -1,7 +1,27 @@
 extends RefCounted
 ## One seeded run. The UI submits only actions returned by options().
-enum Stage { GATE, ALTAR, BOSS, SELECT_FIGHTER, SUCCESSION, END, TABLE, BATTLE, WAYPOINT, ROAD, CART, ORIGIN, SPOILS, PURCHASE }
+enum Stage { GATE, ALTAR, BOSS, SELECT_FIGHTER, SUCCESSION, END, TABLE, BATTLE, WAYPOINT, ROAD, CART, ORIGIN, SPOILS, PURCHASE, SHOP, VERDICT, LETTER, CREATURE, FORK }
 const Curses = preload("res://core/curses.gd")
+const ForkMap = preload("res://core/fork_map.gd")
+const RoadCreatures = preload("res://core/road_creatures.gd")
+const Letter = preload("res://core/dead_letter.gd")
+var attack_counts := {}
+const Market = preload("res://core/market.gd")
+var market := Market.new()
+var pledge := ""
+var initial_pledge := ""
+var redeemable := false
+var blood_lock := false
+var killed := {}
+const KILLABLE_ROAD := ["cart","dealer","gate","pawn"]
+const BLOOD_THRESHOLD := 1
+const BLOOD_FORCE_PERCENT := 40
+var hostile := {}
+var enemy_skills := {}
+var mirror_verdict := false
+var mirror_companions := []
+var verdict_target := ""
+var extra_stock := {"gate":["干粮","备用止血包"],"boss":["干粮","备用止血包"],"inn":["干粮"],"tavern":["干粮"],"notary":[],"paradise":[]}
 var buyer := ""
 var vendor := ""
 var after_purchase := Stage.ROAD
@@ -33,7 +53,7 @@ const DEFINITIONS := {
 	Stage.ALTAR: Encounters.ALTAR,
 	Stage.BOSS: Encounters.BOSS,
 }
-const REPLAY_VERSION := 9
+const REPLAY_VERSION := 13
 # Interim tuning for the existing death/loot prototype until a damage rule is chosen.
 const ITEM_BREAK_PERCENT := 30
 
@@ -63,10 +83,15 @@ var history: Array[String] = []
 
 func replay_record() -> Dictionary:
 	var record := {"version": rules_version, "seed": initial_seed, "actions": history.duplicate()}
+	if initial_pledge != "": record["pledge"] = initial_pledge
 	if road: record["road_x"] = road.x
+	if stage == Stage.FORK: record["fork_x"] = road.fork_map.x
 	return record
 
-func _init(run_seed: int = 1) -> void:
+func _init(run_seed: int = 1, inherited := "") -> void:
+	initial_pledge = inherited
+	pledge = inherited
+	redeemable = inherited != ""
 	initial_seed = run_seed
 	rng.seed = run_seed
 	members = ROSTER.duplicate(true)
@@ -88,13 +113,130 @@ func meets_requirement(requirement: String) -> bool:
 			return members[actor].get("fatal_pact", false)
 	return false
 
+func modern_run() -> bool:
+	return rules_version >= 10 and not origin_id.is_empty()
+
+func kill_targets() -> Array:
+	if road and rules_version >= 12 and modern_run():
+		return ["cart","gate","court","defendant"] + road.shops + (["imp","toll","bell_warden"] if road.creatures else [])
+	return KILLABLE_ROAD + ["court","defendant"] if road and road.mail_case else KILLABLE_ROAD
+
+func all_dead_before_gate() -> bool:
+	return kill_targets().all(func(id): return killed.has(id))
+
+func record_kill(id: String) -> void:
+	if not modern_run() or killed.has(id): return
+	killed[id] = true
+	if killed.size() == BLOOD_THRESHOLD+1: events.append("队伍染上嗜血成性。遇人时可能只能动武。")
+
+func forced_fight() -> String:
+	if not modern_run() or not blood_lock: return ""
+	if stage == Stage.LETTER and road.mail_case.site == "court": return "trial_battle"
+	if stage == Stage.CREATURE: return "creature_fight"
+	return str({Stage.CART:"cart_fight",Stage.GATE:"gate_battle",Stage.SHOP:"shop_fight",Stage.BOSS:"battle"}.get(stage,""))
+
+func verdict_options() -> Dictionary:
+	if verdict_target == "imp":
+		var bag: Array = road.creatures.lots.imp
+		return {"mercy":"拿走%s，让它回去" % bag.front() if not bag.is_empty() else "让空手的小鬼回去","execute":"杀死小鬼，取走全部余物"}
+	if verdict_target == "defendant":
+		return {"execute":"杀死被告","mercy":"释放被告"}
+	if verdict_target in ["court","boss","bell_warden"]:
+		return {"execute":"杀死首领，取走 2～3 件战利品（可能有专属）","mercy":"放过首领，只取一件专属道具"}
+	return {"execute":"主动杀死对方，取走余货","mercy":"留他一命，离开"}
+
+func resolve_verdict(action: String) -> void:
+	var place := verdict_target
+	if road.creatures: road.creatures.resolve(place,false)
+	if action == "execute":
+		record_kill(place)
+		if place == "boss" and mirror_verdict:
+			for id in mirror_companions: record_kill("mirror:"+id)
+	if place in ["imp","toll"]:
+		var bag: Array = road.creatures.lots[place]
+		if action == "execute":
+			receive(leader,bag)
+			events.append("取走余物："+"、".join(bag) if not bag.is_empty() else "它身上已经没有东西。")
+			bag.clear()
+		elif place == "imp" and not bag.is_empty():
+			var item: String = bag.pop_front()
+			receive(leader,[item])
+			events.append("无心小鬼递来%s，还有 %d 件。" % [item,bag.size()])
+		if place == "imp": road.creatures.imp_dead = action == "execute"
+		blood_lock = false
+		stage = Stage.ROAD
+		return
+	if place == "defendant":
+		road.mail_case.court_closed = true
+		blood_lock = false
+		stage = Stage.ROAD
+		return
+	if place in ["court","boss","bell_warden"]:
+		var exclusive := "止摆销" if place == "bell_warden" else Letter.SEAL if place == "court" else ("镜背银扣" if mirror_verdict else "守门人的门闩")
+		var goods := [exclusive]
+		if action == "execute":
+			var count := rng.randi_range(2,3)
+			if rng.randi_range(1,100) > 35: goods.clear()
+			var other := ["锈迹斑斑的袖剑","愚者的盾牌","备用止血包","错印勘误章"]
+			if rules_version >= 13 and goods.is_empty():
+				var featured: String = ["锈迹斑斑的袖剑","愚者的盾牌","错印勘误章"][rng.randi_range(0,2)]
+				goods.append(featured)
+				other.erase(featured)
+			while goods.size() < count: goods.append(other.pop_at(rng.randi_range(0,other.size()-1)))
+		receive(leader,goods)
+		events.append("获得："+"、".join(goods))
+		if place == "bell_warden":
+			blood_lock = false
+			stage = Stage.ROAD
+			return
+		if place == "court":
+			if road.mail_case.defendant_fled:
+				road.mail_case.court_closed = true
+				blood_lock = false
+				stage = Stage.ROAD
+				return
+			verdict_target = "defendant"
+			return
+		finish("一路全杀，击败并处决镜像队伍。" if mirror_verdict and action == "execute" else ("你饶过了镜中人，通关。" if mirror_verdict else "战胜守门首领，通关。"))
+		return
+	if action == "execute":
+		var stock: Array = market.stocks[place] if market.stocks.has(place) else extra_stock[place]
+		receive(leader,stock)
+		stock.clear()
+	if market.stocks.has(place): market.closed[place] = true
+	blood_lock = false
+	stage = Stage.ROAD
+
+func flight_caption(place: String) -> String:
+	var person: Dictionary = members[road.speaker]
+	return "趁空隙逃过去（50%%，%s怯懦 +%d，失败开战）" % [person.name,road.creatures.fear_cost(person,place)]
+
+func clear_passage(place: String) -> void:
+	road.creatures.resolve(place,true)
+	if place == "gate": road.progress = 1
+	if place == "court": road.mail_case.court_closed = true
+	if place in road.creatures.BLOCKERS: road.x = Road.STOPS[place]+30.
+	blood_lock = false
+	stage = Stage.ROAD
+
 func can_choose(action: String) -> bool:
+	if forced_fight() != "": return action == forced_fight()
+	if stage == Stage.FORK and not (action.begins_with("wear:") or action.begins_with("remove:") or action.begins_with("revise:")): return road.fork_map.choices().has(action)
+	if action == "back_fork": return stage == Stage.ALTAR and road != null and road.fork_map != null
+	if stage == Stage.CREATURE: return road.creatures.choices(self).has(action)
+	if stage == Stage.LETTER: return road.mail_case.choices(self).has(action)
+	if stage == Stage.VERDICT: return verdict_options().has(action)
+	if stage == Stage.ALTAR and road and road.fork_map and road.fork_map.nearby() == "fork_rest":
+		return action == road.rare_branch and not road.rested
+	if action in ["rest_inn","rest_tavern"]:
+		return stage == Stage.ALTAR and road != null and action == road.rare_branch and not road.rested and (road.fork_map == null or road.fork_map.nearby() == "fork_rest")
 	if action == "deceive_devil": return stage == Stage.ALTAR and leader == "swindler" and not remaining_gifts().is_empty()
 	if action == "pick_origin": return rules_version >= 8 and history.is_empty() and stage == Stage.GATE
 	if stage == Stage.ORIGIN: return action.begins_with("origin:") and Characters.ORIGINS.has(action.trim_prefix("origin:"))
-	if action.begins_with("wear:") or action.begins_with("remove:"):
+	if action.begins_with("revise:") or action.begins_with("wear:") or action.begins_with("remove:"):
 		var args := action.split(":")
 		return can_equip() and args.size() >= 3 and action in Characters.equipment_actions(members,args[1])
+	if stage == Stage.SHOP: return market.choices(self).has(action)
 	if stage == Stage.PURCHASE: return purchase_options().has(action)
 	if stage == Stage.SPOILS: return prize_options().has(action)
 	if action == "start_road":
@@ -122,6 +264,8 @@ func can_choose(action: String) -> bool:
 	return meets_requirement(definition[action][1])
 
 func forbids(action: String) -> bool:
+	if rules_version >= 12 and modern_run() and stage == Stage.ALTAR and action in ["paradise","take_glass","take_left_hand","take_future"]:
+		return action != road.rare_branch
 	if origin_id.is_empty(): return false
 	if selects_wager_player() and (action.begins_with("wager_") or action == "steal_hook"):
 		return not has_wager_candidate(action,stage)
@@ -129,10 +273,22 @@ func forbids(action: String) -> bool:
 	return who == "judge" and (action.begins_with("wager_") or action == "steal_hook")
 
 func options() -> Dictionary:
+	if forced_fight() != "":
+		var caption := "迎战镜像队伍" if stage == Stage.BOSS and all_dead_before_gate() else "嗜血成性 · 战斗"
+		return {forced_fight():caption}
+	if stage == Stage.FORK: return road.fork_map.choices()
+	if stage == Stage.CREATURE: return road.creatures.choices(self)
+	if stage == Stage.LETTER: return road.mail_case.choices(self)
+	if stage == Stage.VERDICT: return verdict_options()
+	if stage == Stage.ALTAR and road and road.fork_map and road.fork_map.nearby() == "fork_rest":
+		var out := {"back_fork":"回到岔路"}
+		out[road.rare_branch] = "休整（全队回满）" if members.has("plague") else "休整（每人回复 %d 生命）" % Road.REST_HEAL
+		return out
 	if stage == Stage.ORIGIN:
 		var roles := {}
 		for id in Characters.ORIGINS: roles["origin:" + id] = Characters.ORIGINS[id][0]
 		return roles
+	if stage == Stage.SHOP: return market.choices(self)
 	if stage == Stage.PURCHASE: return purchase_options()
 	if stage == Stage.SPOILS: return prize_options()
 	if stage == Stage.WAYPOINT:
@@ -147,7 +303,13 @@ func options() -> Dictionary:
 		for id in definition:
 			if not forbids(id) and meets_requirement(definition[id][1]):
 				actions[id] = definition[id][0]
+		if stage == Stage.ALTAR and road and road.fork_map:
+			actions["back_fork"] = "继续探索岔路"
 		if stage == Stage.ALTAR and leader == "swindler" and not remaining_gifts().is_empty(): actions["deceive_devil"] = "骗取一件恶魔礼物（失败将被献祭）"
+		if stage == Stage.ALTAR and road and road.rare_branch in ["rest_inn","rest_tavern"] and can_choose(road.rare_branch):
+			var at_inn: bool = road.rare_branch == "rest_inn"
+			var heal := "全队回满" if members.has("plague") else "全队各恢复 %d 生命" % Road.REST_HEAL
+			actions[road.rare_branch] = ("沿岔路去驿站（%s，领取干粮和碑拓）" if at_inn else "沿岔路去酒馆（%s）") % heal
 		if stage == Stage.ALTAR and rules_version >= 5:
 			for id in members:
 				actions["envy:" + id] = ("让%s试签嫉妒契约（免受队友伤害，前往终点）" if origin_id.is_empty() else "让%s签下嫉妒（免友伤，自己更易误伤队友）") % members[id].name
@@ -182,17 +344,80 @@ func choose(action: String) -> bool:
 	var accepted := _choose(action)
 	if accepted and road:
 		if not origin_id.is_empty():
-			if action.begins_with("visit:"):
-				start_purchases(action.trim_prefix("visit:"))
+			if road.fork_map and action in ["visit:altar","visit:fork_out"]: pass
+			elif action == "visit:fork_shrine": start_purchases("altar")
+			elif action == "visit:fork_rest": pass
+			elif action.begins_with("visit:"):
+				var stop := action.trim_prefix("visit:")
+				if road.creatures and stop in road.creatures.BLOCKERS:
+					events.append({"gate":"守卫抬起手，指向无声的通行口。","toll":"差役拦住去路：「这一班的交接暗号？」","bell_warden":"收钟人拉紧钟绳：「末班钟还少一只铃。」","boss":"门楼里的身影扣上了最后一道闩。"}[stop])
+				start_purchases(stop)
 			elif action in ["paradise","notary"]: start_purchases(action)
+			elif action in ["rest_inn","rest_tavern"]: start_purchases(action.trim_prefix("rest_"))
 			elif stage == Stage.PURCHASE: next_purchase()
 		if not members.has(road.speaker): road.speaker = leader
+		if road.creatures and stage == Stage.ALTAR and road.progress == 0: road.creatures.resolve("gate",false)
 		if (stage == Stage.ALTAR and road.progress == 0) or (stage == Stage.BOSS and road.progress == 1):
 			road.progress += 1
 			stage = Stage.ROAD
 	return accepted
 
 func _choose(action: String) -> bool:
+	if forced_fight() != "" and action != forced_fight(): return false
+	if stage == Stage.FORK and action.begins_with("visit:"):
+		if not can_choose(action): return false
+		history.append(action)
+		var stop := action.trim_prefix("visit:")
+		road.fork_map.x = road.fork_map.STOPS[stop]
+		stage = Stage.BOSS if stop == "fork_out" else Stage.ALTAR
+		return true
+	if action == "back_fork":
+		if not can_choose(action): return false
+		history.append(action)
+		stage = Stage.FORK
+		return true
+	if action == "slip_past":
+		if not can_choose(action): return false
+		history.append(action)
+		var place: String = road.npc
+		var gain: int = road.creatures.attempt(members[road.speaker],place)
+		var escaped := rng.randi_range(0,1) == 0
+		events.append("%s试图逃跑，怯懦 +%d。%s" % [members[road.speaker].name,gain,"已越过对方。" if escaped else "被截住，进入战斗。"])
+		if escaped: clear_passage(place)
+		else:
+			start_battle(false)
+			battle.gate_fight = place == "gate"
+			battle.trial = place == "court"
+			if place in ["toll","bell_warden"]: battle.creature = place
+		return true
+	if stage == Stage.CREATURE:
+		if not can_choose(action): return false
+		history.append(action)
+		match action:
+			"creature_fight":
+				start_battle(false)
+				battle.creature = road.npc
+			"road_leave": road.act(action,self)
+			"toll_password":
+				road.creatures.resolve("toll",false)
+				events.append("差役核对交班暗号，抬起票杆。")
+				stage = Stage.ROAD
+			"return_bell":
+				members[road.speaker].items.erase(Characters.BELL)
+				road.creatures.resolve("bell_warden",false)
+				events.append("收钟人把失铃系回钟架，让出出口。")
+				stage = Stage.ROAD
+		return true
+	if stage == Stage.LETTER:
+		if not can_choose(action): return false
+		history.append(action)
+		road.mail_case.act(self,action)
+		return true
+	if stage == Stage.VERDICT:
+		if not verdict_options().has(action): return false
+		history.append(action)
+		resolve_verdict(action)
+		return true
 	if action == "pick_origin" or stage == Stage.ORIGIN:
 		if not can_choose(action): return false
 		history.append(action)
@@ -203,19 +428,31 @@ func _choose(action: String) -> bool:
 		else:
 			origin_id = action.trim_prefix("origin:")
 			leader = origin_id
-			members[leader] = Characters.make(leader,rng)
+			members[leader] = Characters.make(leader,rng,rules_version >= 10)
 			road = Road.new()
-			road.has_inn = true
+			if rules_version >= 10: road.market = market
+			if rules_version >= 11: road.mail_case = Letter.new()
+			if rules_version >= 12: road.roll_landmarks(initial_seed)
+			else: road.has_inn = true
+			if rules_version >= 13:
+				road.creatures = RoadCreatures.new(initial_seed)
+				road.fork_map = ForkMap.new(road.rare_branch)
+				extra_stock.gate = road.creatures.lots.gate
 			road.stock.append("干粮")
 			road.speaker = leader
 			stage = Stage.ROAD
 		return true
-	if action.begins_with("wear:") or action.begins_with("remove:"):
+	if action.begins_with("revise:") or action.begins_with("wear:") or action.begins_with("remove:"):
 		if not can_equip() or not Characters.equip(action,members): return false
 		if battle:
 			var changed_id: String = action.split(":")[1]
 			battle.weapons[changed_id] = Characters.weapon(members[changed_id])
 		history.append(action)
+		return true
+	if stage == Stage.SHOP:
+		if not can_choose(action): return false
+		history.append(action)
+		market.act(self,action)
 		return true
 	if stage == Stage.PURCHASE:
 		if not can_choose(action): return false
@@ -223,10 +460,15 @@ func _choose(action: String) -> bool:
 		var goods := vendor_stock().duplicate() if action == "purchase_all" else [action.trim_prefix("purchase:")]
 		if Curses.has(members[buyer],"色欲"):
 			members[buyer].hp -= Curses.BLOOD_PRICE
-		else: coins -= goods.size() * purchase_cost()
+		else:
+			for item in goods:
+				if vendor in market.cash: market.pay(self,vendor,purchase_cost(item))
+				else: coins -= purchase_cost(item)
 		receive(buyer,goods)
 		if vendor == "cart":
 			for item in goods: road.stock.erase(item)
+		elif rules_version >= 10:
+			for item in goods: vendor_stock().erase(item)
 		road.obligations_paid[vendor + ":" + buyer] = true
 		return true
 	if stage == Stage.SPOILS:
@@ -256,6 +498,11 @@ func _choose(action: String) -> bool:
 		return true
 	if stage == Stage.BATTLE:
 		if not battle.choose(action): return false
+		if rules_version >= 13 and road and battle.hit_by_party and not battle.contact.is_empty() and battle.contact != "imp":
+			if not road.assaulted.has(battle.contact):
+				road.assaulted[battle.contact] = true
+				road.patience[battle.contact] = 0
+				events.append("%s挨了打，耐心归零。换人或回来也不会再开桌。" % Road.NAMES[battle.contact])
 		history.append(action)
 		if battle.phase == Battle.Phase.DONE:
 			settle_battle()
@@ -288,6 +535,9 @@ func _choose(action: String) -> bool:
 		if origin_id.is_empty(): signer["envy_pact"] = true
 		else: Curses.bind(self,action.trim_prefix("envy:"),"嫉妒")
 		events.append("%s签下嫉妒契约，免受队友伤害。" % signer.name)
+		stage = Stage.BOSS
+		return true
+	if action in ["rest_inn","rest_tavern"]:
 		stage = Stage.BOSS
 		return true
 	if action in ["paradise", "notary"]:
@@ -358,33 +608,50 @@ func give_gift(id: String, item: String) -> void:
 		members[id].items.append(item)
 
 func can_equip() -> bool:
-	return not origin_id.is_empty() and (stage in [Stage.ROAD,Stage.GATE,Stage.CART,Stage.ALTAR,Stage.BOSS] or (stage == Stage.BATTLE and battle.phase == Battle.Phase.SETUP))
+	return not origin_id.is_empty() and (stage in [Stage.ROAD,Stage.FORK,Stage.GATE,Stage.CART,Stage.ALTAR,Stage.BOSS] or (stage == Stage.BATTLE and battle.phase == Battle.Phase.SETUP))
 
 func receive(id: String, things: Array) -> void:
 	members[id].items.append_array(things)
 	Characters.learn(members[id])
 
 func vendor_stock() -> Array:
+	if rules_version >= 10:
+		if vendor == "cart": return road.stock
+		return market.stocks.get(vendor,extra_stock.get(vendor,[]))
 	return road.stock if vendor == "cart" and not road.stock.is_empty() else ["干粮","备用止血包"]
 
-func purchase_cost() -> int:
+func purchase_cost(item := "") -> int:
+	if vendor in market.cash: return market.price(vendor,item)
 	return 9 if vendor == "cart" else 5
 
 func purchase_options() -> Dictionary:
 	var out := {}
 	var goods := vendor_stock()
 	for item in goods:
-		var cost := purchase_cost()
+		var cost := purchase_cost(item)
 		if Curses.has(members[buyer],"色欲"):
 			if members[buyer].hp > Curses.BLOOD_PRICE: out["purchase:" + item] = "以 %d 生命购买%s" % [Curses.BLOOD_PRICE,item]
 		elif cost <= coins: out["purchase:" + item] = "购买%s（%d 金币）" % [item,cost]
 	if goods.size() > 1 and not out.is_empty():
-		var total := goods.size()*purchase_cost()
+		var total := 0
+		for item in goods: total += purchase_cost(item)
 		if Curses.has(members[buyer],"色欲"): out.purchase_all = "以 %d 生命买下全部 %d 件" % [Curses.BLOOD_PRICE,goods.size()]
 		elif coins >= total: out.purchase_all = "买下全部 %d 件（%d 金币）" % [goods.size(),total]
 	return out
 
 func start_purchases(npc_id: String) -> void:
+	if modern_run():
+		road.obligations_paid.clear()
+		blood_lock = false
+		if npc_id in KILLABLE_ROAD or npc_id in ["boss","court","toll"]:
+			if killed.size() > BLOOD_THRESHOLD and not hostile.has(npc_id):
+				hostile[npc_id] = rng.randi_range(1,100) <= BLOOD_FORCE_PERCENT
+			blood_lock = hostile.get(npc_id,false)
+		if npc_id == "boss" and all_dead_before_gate():
+			blood_lock = true
+			extra_stock.boss.clear()
+			events.append("门楼里站着你们自己的镜像。")
+
 	vendor = npc_id
 	after_purchase = stage
 	next_purchase()
@@ -407,7 +674,8 @@ func next_purchase() -> void:
 					lose_member(id,Stage.PURCHASE)
 					if stage != Stage.PURCHASE: return
 					continue
-		if vendor not in ["cart","gate","boss","notary","paradise","inn"]: continue
+		if road.assaulted.has(vendor): continue # A shuttered table offers no goods for a compulsory purchase.
+		if vendor_stock().is_empty() or vendor not in ["cart","gate","boss","notary","paradise","inn","tavern","pawn","dealer"]: continue
 		if not Curses.has(person,"贪婪") or road.obligations_paid.has(arrival): continue
 		buyer = id
 		stage = Stage.PURCHASE
@@ -417,6 +685,14 @@ func next_purchase() -> void:
 		if stage != Stage.PURCHASE: return
 	buyer = ""
 	stage = after_purchase
+	if rules_version >= 12 and vendor in ["inn","tavern"] and not road.rested:
+		road.take_rest(self)
+	if vendor == "court" and road.mail_case:
+		for person in members.values():
+			if Curses.has(person,"傲慢"):
+				events.append("先判官发出挑战，队伍因傲慢应战。")
+				road.mail_case.act(self,"trial_battle")
+				return
 	if vendor in ["gate","boss"] or (vendor == "cart" and road.angry): demand_battle(vendor)
 
 func demand_battle(place: String) -> void:
@@ -444,7 +720,7 @@ func prize_options() -> Dictionary:
 	var out := {}
 	if spared:
 		out["finish_foe"] = "杀死走私犯，取走全部余货"
-		out["spare_foe"] = "放他一条生路，索取一项回报"
+		out["spare_foe"] = "放他离开" if road.assaulted.has("cart") else "放他一条生路，索取一项回报"
 		return out
 	for item in road.stock: out["prize:" + item] = "选取一件：" + item
 	if Road.TIP not in members[prize_actor].items: out["prize_tip"] = "索取岗哨交班暗号"
@@ -453,12 +729,21 @@ func prize_options() -> Dictionary:
 	return out
 
 func take_prize(action: String) -> void:
+	if road.creatures: road.creatures.resolve("cart",false)
 	if action == "spare_foe":
 		spared = false
+		if road.assaulted.has("cart"):
+			road.closed = "走私犯带着余货离去"
+			events.append("你让开了路。走私犯收起货物，没有回头。")
+			stage = Stage.ROAD
 		return
-	if action == "finish_foe": road.collect(self,prize_actor)
+	if action == "finish_foe":
+		record_kill("cart")
+		road.collect(self,prize_actor)
 	elif action == "prize_tip": receive(prize_actor,[Road.TIP])
-	elif action == "prize_recruit": members.smuggler = Characters.make("smuggler",rng)
+	elif action == "prize_recruit":
+		members.smuggler = Characters.make("smuggler",rng,rules_version >= 10)
+		if enemy_skills.has("cart:boss"): members.smuggler.common = enemy_skills["cart:boss"]
 	elif action.begins_with("prize:"):
 		var item := action.trim_prefix("prize:")
 		road.stock.erase(item)
@@ -565,6 +850,7 @@ func settle_wager() -> void:
 		if not table.won:
 			pay_theft_penalty()
 		events.append("夺得钩爪，首领改用备用刀。" if table.won else "偷钩失手，首领持钩应战。")
+		if table.won and modern_run(): receive(wager_actor,["送葬钩"])
 		start_battle(table.won)
 	else:
 		if table.won:
@@ -580,7 +866,8 @@ func settle_wager() -> void:
 
 func pride_reward(id: String) -> void:
 	if not members.has(id) or not Curses.has(members[id],"傲慢"): return
-	for i in 2: receive(id,[Characters.RANDOM_POOL[rng.randi_range(0,Characters.RANDOM_POOL.size()-1)]])
+	var pool := Characters.NEW_POOL if rules_version >= 10 else Characters.RANDOM_POOL
+	for i in 2: receive(id,[pool[rng.randi_range(0,pool.size()-1)]])
 	events.append("傲慢使%s额外获得了两件道具。" % members[id].name)
 
 func pay_theft_penalty() -> void:
@@ -597,12 +884,36 @@ func pay_theft_penalty() -> void:
 func start_battle(has_hook: bool) -> void:
 	battle = Battle.new(members, leader, has_hook, rng)
 	battle.rules_version = rules_version
+	if road: battle.flight = road.creatures
+	if road and modern_run() and rules_version >= 13:
+		if stage == Stage.BOSS: battle.contact = "boss"
+		elif stage == Stage.LETTER: battle.contact = road.mail_case.site
+		elif stage in [Stage.CART,Stage.GATE,Stage.BOSS,Stage.SHOP,Stage.CREATURE]: battle.contact = road.npc
+		elif stage == Stage.TABLE and wager_source == Stage.BOSS: battle.contact = "boss"
+	battle.enemy_skills = enemy_skills
+	battle.attack_counts = attack_counts
+	battle.mirror = modern_run() and stage == Stage.BOSS and all_dead_before_gate()
+	if battle.mirror and rules_version >= 11: battle.read_opener()
 	stage = Stage.BATTLE
 
 func settle_battle() -> void:
 	var outcome := battle.result
 	var at_cart := battle.cart_fight
 	var at_gate := battle.gate_fight
+	var at_court := battle.trial
+	if at_court and outcome == "victory" and not battle.court_door:
+		road.mail_case.defendant_fled = true
+		events.append("先判官倒下了。被告从侧门逃走，本次旅程失去全杀资格。")
+	var contact := battle.contact
+	var encounter := battle.creature
+	var shop := battle.merchant
+	var mirrored := battle.mirror
+	if mirrored:
+		mirror_companions = battle.formation.duplicate()
+		mirror_companions.erase(leader)
+	if modern_run():
+		for victim in battle.kills_by_party:
+			record_kill(victim)
 	var leader_fell := false
 	salvage.clear()
 	for id in battle.lines[0]:
@@ -611,13 +922,36 @@ func settle_battle() -> void:
 		collect_loot(id)
 		leader_fell = leader_fell or id == leader
 	battle = null
-	if outcome == "victory":
-		for id in members: pride_reward(id)
+	if outcome == "escape" and road and road.creatures:
+		clear_passage(contact)
+		if leader_fell:
+			resume_stage = Stage.ROAD
+			stage = Stage.SUCCESSION
+		else:
+			receive(leader,salvage)
+			salvage.clear()
+		return
+	if outcome == "victory" and encounter != "imp":
+		for id in members:
+			if modern_run(): Characters.grow(members[id],"pride",6)
+			pride_reward(id)
 	if outcome == "defeat":
 		salvage.clear()
 		finish("全队在路上阵亡。" if at_cart or at_gate else "全队在首领战中阵亡。")
 		return
-	if at_cart or at_gate:
+	if modern_run() and outcome == "victory" and not at_cart:
+		verdict_target = encounter if encounter != "" else "court" if at_court else (shop if shop != "" else ("gate" if at_gate else "boss"))
+		mirror_verdict = mirrored
+		if at_gate: road.progress = 1
+		if leader_fell:
+			resume_stage = Stage.VERDICT
+			stage = Stage.SUCCESSION
+		else:
+			receive(leader,salvage)
+			salvage.clear()
+			stage = Stage.VERDICT
+		return
+	if at_cart or at_gate or shop != "" or at_court or encounter != "":
 		if outcome == "victory" and at_gate:
 			road.progress = 1
 		var next := Stage.ROAD

@@ -10,7 +10,7 @@ func check(ok: bool, message: String) -> void:
 		push_error(message)
 		failures += 1
 
-func new_game(id: String, seed_no := 42):
+func new_game(id: String, seed_no := 0):
 	var g := Run.new(seed_no)
 	check(g.choose("pick_origin") and g.options().size() == 8 and g.members.is_empty(),"eight origins, nobody seated")
 	check(g.choose("origin:"+id) and g.members.keys() == [id],"solo origin "+id)
@@ -19,6 +19,9 @@ func new_game(id: String, seed_no := 42):
 func visit(g, place: String) -> void:
 	g.road.x = g.Road.STOPS[place]
 	check(g.choose("visit:"+place),"visit "+place)
+	if place == "altar" and g.stage == Run.Stage.FORK:
+		g.road.fork_map.x = g.road.fork_map.STOPS.fork_shrine
+		check(g.choose("visit:fork_shrine"),"enter shrine")
 
 func royal_roster() -> void:
 	for id in Run.Characters.ORIGINS:
@@ -67,7 +70,7 @@ func paired_effects() -> void:
 	check(g.members.sheriff.items.has(g.Road.KEY) and g.coins == 191,"purchase delivers stock")
 	check(g.choose("road_leave"),"leave shop")
 	visit(g,"cart")
-	check(g.stage == Run.Stage.CART,"same NPC remembers purchase")
+	check(g.stage == Run.Stage.PURCHASE and g.choose("purchase:干粮"),"returning to a stocked vendor requires another purchase")
 	g.choose("road_leave")
 	g.coins = 0
 	visit(g,"gate")
@@ -91,11 +94,12 @@ func paired_effects() -> void:
 	visit(g,"gate")
 	check(g.members.patient.hp == 12 and "干粮" not in g.members.patient.items and g.members.patient.meal_due == 3,"scheduled food gives no healing")
 	g.choose("ring_bell")
-	visit(g,"inn")
+	visit(g,"post")
+	g.choose("case_leave")
 	visit(g,"altar")
 	g.members.patient.items.erase("干粮")
 	g.choose("leave")
-	visit(g,"boss")
+	visit(g,"toll")
 	check(g.stage == Run.Stage.END,"missing scheduled food kills")
 	g = new_game("thief")
 	curse(g,"傲慢")
@@ -148,7 +152,15 @@ func cart_and_gear() -> void:
 	check(g.choose("cart_fight") and g.choose("line:thief") and g.choose("begin"),"combat still allowed")
 	g.battle.units.boss.hp = 1
 	check(g.choose("basic:boss") and g.stage == Run.Stage.SPOILS,"actual battle produces kill/spare choice")
-	check(g.choose("spare_foe") and g.choose("prize_recruit") and g.members.size() == 2,"mercy can recruit")
+	check(g.choose("spare_foe") and not g.choose("prize_recruit") and g.members.size() == 1,"assaulted merchant refuses recruitment")
+	g = new_game("thief")
+	visit(g,"cache")
+	visit(g,"cart")
+	g.choose("cart_wager")
+	g.choose("thief")
+	g.table.won = true
+	g.settle_wager()
+	check(g.choose("prize_recruit") and g.members.size() == 2,"unhurt merchant may join after wager")
 	check(g.choose("wear:smuggler:thief:铁扣腕带") and "铁扣腕带" not in g.members.thief.items and g.members.smuggler.gear.accessory == "铁扣腕带","transfer and wear one physical item")
 	check(not g.choose("wear:thief:smuggler:铁扣腕带") and g.choose("remove:smuggler:accessory"),"cannot duplicate worn gear")
 	g = new_game("patient")
@@ -204,13 +216,13 @@ func combinations() -> void:
 
 func paradise_contracts() -> void:
 	var observed := {}
-	for seed_no in 250:
+	for seed_no in 1800:
 		var g = Run.new(seed_no)
 		g.choose("pick_origin")
 		g.choose("origin:thief")
-		visit(g,"cache")
+		if g.road.rare_branch != "paradise": continue
 		visit(g,"gate")
-		g.choose("sign")
+		g.choose("rubble")
 		visit(g,"altar")
 		g.choose("paradise")
 		g.choose("consent")

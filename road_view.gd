@@ -35,7 +35,7 @@ func _update_prompt() -> void:
 	var stop: String = road.nearby()
 	if stop != last_stop:
 		last_stop = stop
-		prompt_changed.emit(prefs.t("靠近地点后互动","Approach a landmark") if stop.is_empty() else prefs.t("互动 · ","Interact · ") + prefs.word(road.NAMES[stop]))
+		prompt_changed.emit(prefs.t("靠近地点后互动","Approach a landmark") if stop.is_empty() else prefs.t("互动 · ","Interact · ") + prefs.word(road.stop_name(stop)))
 
 func _input(event: InputEvent) -> void:
 	if not is_visible_in_tree() or not is_inside_tree(): return
@@ -68,6 +68,13 @@ func _process(delta: float) -> void:
 		road.x = move_toward(before, destination, WALK_SPEED * delta)
 		if is_equal_approx(road.x, destination): destination = -1
 	if before != road.x:
+		var blocker: String = road.crossed_blocker(before,road.x)
+		if not blocker.is_empty():
+			road.x = road.STOPS[blocker]
+			destination = -1
+			set_process(false)
+			entered.emit("visit:"+blocker)
+			return
 		stride += absf(before - road.x) * .08
 		_update_prompt()
 		queue_redraw()
@@ -91,6 +98,7 @@ func _draw() -> void:
 	draw_rect(Rect2(0, GROUND, size.x, size.y-GROUND), INK)
 	draw_line(Vector2(0, GROUND), Vector2(size.x, GROUND), Color("#b39772"), 2)
 	for stop in road.STOPS:
+		if not road.visible_on_map(stop): continue
 		var x: float = road.STOPS[stop] - left
 		if x < -85 or x > size.x+85: continue
 		var tint := LAMP if road.accessible(stop) else Color("#838891")
@@ -103,7 +111,7 @@ func _draw() -> void:
 		else:
 			for side in [-1,1]: draw_rect(Rect2(x+side*38-4,GROUND-76,9,76),INK)
 			draw_rect(Rect2(x-47,GROUND-84,94,10),tint)
-		var title: String = road.NAMES[stop]
+		var title: String = road.stop_name(stop)
 		if stop == "cart" and not road.closed.is_empty(): title = road.closed
 		if stop == "cache" and road.cached: title = "空行囊"
 		caption(x, GROUND-97, title, tint)

@@ -7,6 +7,9 @@ const Panels := preload("res://game_panels.gd")
 const TITLES := ["无声岗哨", "恶魔的礼物", "终点的胆小鬼", "谁来出战？", "指定继任者", "旅程结算", "牌桌", "守门首领战"]
 const Cards = preload("res://core/table_cards.gd")
 const DESCRIPTIONS := ["岗哨里一点声音也没有。守卫坚持要听你说明来意。", "祭坛上摆着一枚骰子、一架天秤、一只金手和一瓶晃动的未来。", "胆小鬼握着门闩，眼睛一直瞟向逃生门。", "被选中的伙伴可以拒绝。所有伙伴都拒绝时，由主角上场。", "主角阵亡。选一位幸存者接过背包，继续带队。"]
+const PawnLedger = preload("res://core/pawn_ledger.gd")
+var pawn_path := "user://pawn.cfg"
+var combat_category := ""
 var game
 var box := VBoxContainer.new()
 var origin_preview := ""
@@ -45,7 +48,8 @@ func refresh_interface() -> void:
 
 func new_run() -> void:
 	run_seed = Time.get_ticks_usec()
-	game = Run.new(run_seed)
+	game = Run.new(run_seed,PawnLedger.read_item(pawn_path))
+	combat_category = ""
 	origin_preview = ""
 	game.choose("pick_origin")
 	draw_screen()
@@ -144,15 +148,17 @@ func table_info() -> void:
 		label_line(view.note)
 
 func show_road() -> void:
-	var road = game.road
-	label_line("借火驿道", 30)
+	var in_fork: bool = game.stage == Run.Stage.FORK
+	var road = game.road.fork_map if in_fork else game.road
+	label_line("岔路" if in_fork else "借火驿道",30)
+	if in_fork: label_line("东边是出口。你可以顺路停一停，也可以直接穿过去。",16)
 	var map := RoadView.new()
 	map.road = road
 	map.party_size = game.members.size()
 	var interact := Button.new()
 	map.prompt_changed.connect(func(value: String):
 		var stop: String = road.nearby()
-		var who: String = road.seated.get(stop,road.speaker)
+		var who: String = game.road.seated.get(stop,game.road.speaker)
 		interact.text = value + (" · " + prefs.word(game.members[who].name) if not stop.is_empty() and game.members.has(who) else "")
 		interact.disabled = stop.is_empty())
 	map.entered.connect(act)
@@ -160,7 +166,7 @@ func show_road() -> void:
 	box.add_child(interact)
 	interact.pressed.connect(map.interact)
 	label_line(prefs.t("%s 向左，%s 向右，%s 互动。也可以点地面行走，再点身旁的地点。","%s left, %s right, %s interact. Or click the ground to walk, then click a nearby landmark.") % [prefs.key_text("walk_left"),prefs.key_text("walk_right"),prefs.key_text("interact")], 16)
-	label_line(prefs.t("出面者　%s　·　金币 %d","Speaker    %s    ·    Gold %d") % [prefs.word(game.members[road.speaker].name), game.coins])
+	label_line(prefs.t("出面者　%s　·　金币 %d","Speaker    %s    ·    Gold %d") % [prefs.word(game.members[game.road.speaker].name), game.coins])
 	var row := HBoxContainer.new()
 	box.add_child(row)
 	var actions: Dictionary = game.options()
@@ -236,17 +242,22 @@ func draw_screen() -> void:
 	if game.stage == Run.Stage.ORIGIN:
 		show_origins()
 		return
-	if game.stage == Run.Stage.ROAD:
+	if game.stage in [Run.Stage.ROAD,Run.Stage.FORK]:
 		show_road()
 		return
 	var title: String
 	match game.stage:
 		Run.Stage.SELECT_FIGHTER: title = prefs.t("选择谁上赌桌","Choose a player") if game.selects_wager_player() else TITLES[game.stage]
+		Run.Stage.ALTAR: title = game.road.fork_map.NAMES.fork_rest if game.road and game.road.fork_map and game.road.fork_map.nearby() == "fork_rest" else "岔路祭坛"
+		Run.Stage.CREATURE: title = game.road.stop_name(game.road.npc)
+		Run.Stage.LETTER: title = game.road.NAMES[game.road.mail_case.site]
 		Run.Stage.WAYPOINT: title = game.waypoint.title
 		Run.Stage.CART: title = "走私货车"
 		Run.Stage.SPOILS: title = "决定走私犯的命运" if game.spared else "选择一项回报"
+		Run.Stage.SHOP: title = game.road.NAMES[game.road.npc]
+		Run.Stage.VERDICT: title = "被告的去留" if game.verdict_target == "defendant" else "决定对方的命运"
 		Run.Stage.PURCHASE: title = "贪婪索债"
-		Run.Stage.BATTLE: title = "驿道交锋" if game.battle.cart_fight or game.battle.gate_fight else "守门首领战"
+		Run.Stage.BATTLE: title = game.road.stop_name(game.battle.creature) if game.battle.creature != "" else game.road.NAMES[game.battle.merchant] if game.battle.merchant != "" else "昨日法庭 · 先判官" if game.battle.trial else "镜像队伍" if game.battle.mirror else ("驿道交锋" if game.battle.cart_fight or game.battle.gate_fight or game.battle.merchant != "" else "守门首领战")
 		_: title = TITLES[game.stage]
 	label_line(title, 30)
 	var actions: Dictionary = game.options()
@@ -280,18 +291,41 @@ func draw_screen() -> void:
 	if game.stage == Run.Stage.CART:
 		var line := "他把货箱推过来。「整箱卖。」"
 		if game.road.tab == "talk": line = "「问吧。你想知道什么？」"
+		if game.rules_version >= 13 and game.road.distracted: line = "走私犯正用双手撑着自己的货运图。桌角的铜钥匙无人看管。"
 		if game.road.refuses(): line = "「你们到底谁说了算？今天到此为止。」"
 		label_line(line)
 	elif game.road and game.stage in [Run.Stage.GATE,Run.Stage.BOSS] and game.road.refuses():
 		label_line("对方收起桌上的东西，示意你们离开。")
+	elif game.stage == Run.Stage.CREATURE:
+		if game.road.npc == "imp": label_line("小鬼蹲在路边，专心数着口袋里的 %d 件东西。它没有拦你。" % game.road.creatures.lots.imp.size())
+		elif game.road.npc == "bell_warden": label_line("「末班钟少了一只铃。」收钟人扯紧钟绳，堵住出口。")
+		else: label_line("差役把验票杆横在路上。「说出这班守卫的交接暗号，我就放行。」" if not game.road.assaulted.has("toll") else "差役认出了你，只肯动手。")
+		if game.road.creatures.swift.has(game.road.npc): label_line("疾速：对方比你快，无法逃过。")
+	elif game.stage == Run.Stage.SHOP:
+		if game.rules_version >= 12: label_line(game.Battle.shop_warning(game.road.npc))
+		label_line("队伍 %d 金币　·　商人现钱 %d　·　耐心 %d" % [game.coins,game.market.cash[game.road.npc],game.road.patience[game.road.npc]])
+		if game.road.npc == "pawn": label_line("隔世当票可寄存一件配饰。下一局来赎，团灭也认票。")
+		if game.road.tab == "trade":
+			var actor: Dictionary = game.members[game.road.speaker]
+			for item in actor.items:
+				var offer: int = game.market.price(game.road.npc,item,true)
+				if offer > game.market.cash[game.road.npc] and item not in game.Items.GIFTS: label_line("%s 收价 %d，商人现钱不足。" % [item,offer])
+	elif game.stage == Run.Stage.VERDICT:
+		label_line("被告还活着。是否让他离开？" if game.verdict_target == "defendant" else "取走战利品，还是留他一命？")
 	elif game.stage == Run.Stage.SPOILS:
 		label_line("你赢得了决定权。")
 	elif game.stage == Run.Stage.PURCHASE:
 		label_line("%s必须完成一次交易。" % game.members[game.buyer].name)
+	elif game.stage == Run.Stage.LETTER:
+		label_line(game.road.mail_case.description())
 	elif game.stage == Run.Stage.WAYPOINT:
 		label_line(game.waypoint.description())
 	elif game.stage == Run.Stage.BATTLE:
 		label_line(game.battle.summary())
+	elif game.stage == Run.Stage.ALTAR and game.road and game.road.fork_map:
+		label_line("屋内有可以休整的床铺。" if game.road.fork_map.nearby() == "fork_rest" else "碑前留着旧契约。你可以查看，也可以直接离开。")
+	elif game.stage == Run.Stage.BOSS and game.road and game.road.creatures:
+		label_line("前方是本局的最终门楼，无法逃离。守门人握紧了门闩。")
 	elif game.stage == Run.Stage.TABLE:
 		table_info()
 	elif game.stage == Run.Stage.END:
@@ -306,7 +340,10 @@ func draw_screen() -> void:
 		grid.columns = 5
 		box.add_child(grid)
 		parent = grid
+	var combat_bar: bool = game.stage == Run.Stage.BATTLE and game.battle.modern and game.battle.phase == game.Battle.Phase.ACTIVE
+	if combat_bar: show_combat_actions(actions)
 	for id in actions:
+		if combat_bar: continue
 		if drafting and id.begins_with("take_"): continue
 		if game.stage == Run.Stage.CART and id in ["badge","curse","lift","bluff"]: continue
 		button_line(action_caption(id, actions[id]), act.bind(id), parent)
@@ -316,7 +353,51 @@ func draw_screen() -> void:
 	for entry in game.events.slice(maxi(0, game.events.size() - 4)):
 		label_line(entry, 15)
 
+func show_combat_actions(actions: Dictionary) -> void:
+	var battle = game.battle
+	var unit: Dictionary = battle.units[battle.turn]
+	var bar := HFlowContainer.new()
+	box.add_child(bar)
+	var entries := {"basic":"攻击","defend":"防御"}
+	var skills: Array = battle.Skills.names(unit)
+	for i in skills.size(): entries["skill%d"%i] = skills[i]
+	entries["items"] = "道具"
+	entries["escape"] = "逃跑"
+	var selections := {}
+	for key in actions:
+		var group: String = key.get_slice(":",0)
+		if group in ["heal","eat","bolt_door"]: group = "items"
+		if group == "reload": group = "basic"
+		if not selections.has(group): selections[group] = []
+		selections[group].append(key)
+	for group in entries:
+		var options: Array = selections.get(group,[])
+		var handler := toggle_combat.bind(group)
+		if options.size() == 1 and group in ["defend","escape"]: handler = act.bind(options[0])
+		var button := button_line(entries[group],handler,bar)
+		button.disabled = options.is_empty()
+		if group == "escape" and battle.flight != null:
+			button.tooltip_text = str(actions.get("escape","最终首领无路可逃。" if battle.contact == "boss" else "对方具有疾速，无法逃跑。"))
+		if group.begins_with("skill"):
+			var data: Array = battle.Skills.DATA[entries[group]]
+			button.tooltip_text = "%d 点 · %s" % [data[0],data[2]]
+	for action in selections.get(combat_category,[]):
+		button_line(actions[action],act.bind(action))
+	button_line(actions.end_turn,act.bind("end_turn"))
+
+func toggle_combat(group: String) -> void:
+	combat_category = "" if combat_category == group else group
+	draw_screen()
+
 func act(id: String) -> void:
+	if id.begins_with("pledge:") or id == "redeem":
+		if not game.can_choose(id): return
+		var next := id.get_slice(":",1) if id != "redeem" else ""
+		if not PawnLedger.replace_item(pawn_path,game.pledge,next):
+			game.events.append("当铺账簿未能保存，物品和金币仍在原处。")
+			draw_screen()
+			return
+	combat_category = ""
 	if game.choose(id):
 		prefs.preview()
 		draw_screen()

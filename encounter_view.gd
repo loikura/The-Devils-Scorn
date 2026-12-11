@@ -50,7 +50,7 @@ func _draw() -> void:
 		for side in 2:
 			var row: Array
 			if b.phase == b.Phase.SETUP:
-				row = (b.formation if not b.formation.is_empty() else game.members.keys()) if side == 0 else (["boss"] if b.cart_fight or b.gate_fight else ["guard","archer","boss"])
+				row = (b.formation if not b.formation.is_empty() else game.members.keys()) if side == 0 or b.mirror else (["boss"] if b.cart_fight or b.gate_fight or b.trial or b.merchant != "" or b.creature != "" else (["guard","boss"] if b.witness else ["guard","archer","boss"]))
 			else: row = b.living(side)
 			for i in row.size():
 				var id: String = row[i]
@@ -61,7 +61,14 @@ func _draw() -> void:
 				draw_colored_polygon(PackedVector2Array([Vector2(x,69),Vector2(x-18,104),Vector2(x+15,104)]),c.darkened(.25))
 				draw_line(Vector2(x,78),Vector2(x+face*22,70),c,4)
 				var boss_title := "岗哨守卫" if b.gate_fight else ("走私犯" if b.cart_fight else "守门首领")
-				var title: String = game.members[id].name if side == 0 else {"guard":"持盾侍卫","archer":"提灯弩手","boss":boss_title}[id]
+				var title: String
+				if b.units.has(id): title = b.units[id].name
+				elif side == 0: title = game.members[id].name
+				elif b.mirror: title = "镜中" + game.members[id].name
+				elif b.creature != "": title = game.road.NAMES[b.creature]
+				elif b.trial: title = "先判官"
+				elif b.merchant != "": title = game.road.NAMES[b.merchant]
+				else: title = {"guard":"持盾侍卫","archer":"提灯弩手","boss":boss_title}[id]
 				words(x-51,126,102,title,c,14)
 				if b.units.has(id):
 					var u: Dictionary = b.units[id]

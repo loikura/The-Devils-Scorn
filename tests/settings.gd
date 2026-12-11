@@ -94,10 +94,8 @@ func verify() -> void:
 	tap(KEY_I)
 	expect(paused and overlays.page == "inventory" and has_text(overlays.content,"Thief’s gloves"),"real key opens the correct bag")
 	expect(ui.game.members.size() == 1 and not has_text(overlays.content,"Badge"),"only the selected member has a bag")
-	click_text(overlays.content,"Remove Dagger")
-	expect(ui.game.members.thief.gear.weapon == "","Tab removes the actual equipped weapon")
-	click_text(overlays.content,"Equip Dagger")
-	expect(ui.game.members.thief.gear.weapon == "匕首","Tab equips the physical item")
+	expect(ui.game.members.thief.gear.weapon == "匕首" and not ui.game.choose("remove:thief:weapon"),"identity attack is fixed")
+	expect(ui.game.members.thief.has("common"),"character sheet has a common skill")
 	before = ui.game.replay_record()
 	key(KEY_D)
 	for frame in 3: await process_frame

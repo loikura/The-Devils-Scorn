@@ -16,6 +16,7 @@ class RouteStrip extends Control:
 		draw_line(Vector2(15,y),Vector2(size.x-15,y),Color("#626066"),3)
 		draw_line(Vector2(15,y),Vector2(15+length*road.limit()/end,y),Color("#9f9a89"),3)
 		for stop in road.STOPS:
+			if not road.visible_on_map(stop): continue
 			var x: float = 15 + length * road.STOPS[stop] / end
 			draw_circle(Vector2(x,y),5,Color("#d2baa1") if road.STOPS[stop] <= road.limit() else Color("#64646a"))
 		var x: float = 15 + length * road.x/end
@@ -70,13 +71,18 @@ func show_owner(id: String) -> void:
 	line(details,prefs.t("偷窃 %d　诈骗 %d　色欲 %d","Theft %d    Fraud %d    Lust %d") % [person.get("theft",0),person.get("fraud",0),person.get("lust",0)])
 	if "sign" in person.skills: line(details,prefs.t("已学会手语","Skill: sign language"))
 	if id == "patient": line(details,prefs.t("独行，无法学习手语","Solitary; cannot learn signing"))
+	if person.has("common"):
+		line(details,"固有攻击　%s　·　专属　%s　·　通用　%s" % [prefs.word(person.gear.weapon)," / ".join(game.Battle.Skills.EXCLUSIVE[id]),person.common])
+		line(details,"技能道具　%s　·　配饰　%s / %s" % [person.gear.skill_item if person.gear.skill_item else "空",person.gear.accessory if person.gear.accessory else "空",person.gear.accessory2 if person.gear.accessory2 else "空"])
+		if game.killed.size() > game.BLOOD_THRESHOLD: line(details,"嗜血成性　·　主动杀害 %d" % game.killed.size())
 	if person.has("gear"):
-		line(details,prefs.t("武器：%s　配饰：%s","Weapon: %s    Accessory: %s") % [prefs.word(person.gear.weapon) if person.gear.weapon else prefs.t("徒手","Unarmed"),prefs.word(person.gear.accessory) if person.gear.accessory else prefs.t("无","None")])
+		if not person.has("common"): line(details,prefs.t("武器：%s　配饰：%s","Weapon: %s    Accessory: %s") % [prefs.word(person.gear.weapon) if person.gear.weapon else prefs.t("徒手","Unarmed"),prefs.word(person.gear.accessory) if person.gear.accessory else prefs.t("无","None")])
 		if game.can_equip():
 			for action in game.Characters.equipment_actions(game.members,id):
 				var parts: PackedStringArray = action.split(":")
 				var button := Button.new()
-				if parts[0] == "remove": button.text = prefs.t("卸下 ","Remove ") + prefs.word(person.gear[parts[2]])
+				if parts[0] == "revise": button.text = "消耗错印勘误章，改学 "+parts[2]
+				elif parts[0] == "remove": button.text = prefs.t("卸下 ","Remove ") + prefs.word(person.gear[parts[2]])
 				else:
 					button.text = prefs.t("装备 ","Equip ") + prefs.word(parts[3])
 					if parts[2] != id: button.text += " · " + prefs.word(game.members[parts[2]].name)
@@ -98,7 +104,10 @@ func show_owner(id: String) -> void:
 		for flag in ["disarmed","framed"]:
 			if u.get(flag,false): line(details,prefs.t("缴械","Disarmed") if flag == "disarmed" else prefs.t("栽赃","Framed"))
 		if game.battle.wanted == id: line(details,prefs.t("通缉","Wanted"))
-	if person.has("gear"):
+	if person.has("common"):
+		for item in [person.gear.accessory,person.gear.accessory2]:
+			if item != "": line(details,"%s　%s%s"%[item,game.Characters.ACCESSORIES[game.Characters.base_item(item)],"；防御多 1 盾" if item.begins_with("精制·") else ""])
+	elif person.has("gear"):
 		var weapon_id: String = game.Characters.weapon(person)
 		var weapon_power: int = game.Battle.WEAPONS[weapon_id][-1] + int(person.gear.accessory == "磨刀石")
 		line(details,prefs.t("武器基础威力 %d　配饰效果：%s","Weapon power %d    Accessory effect: %s") % [weapon_power,game.Characters.ACCESSORIES.get(person.gear.accessory,"—")])
@@ -107,10 +116,21 @@ func show_owner(id: String) -> void:
 	var counts := {}
 	for item in person.items: counts[item] = counts.get(item,0)+1
 	if counts.is_empty(): line(details,prefs.t("空行囊","Empty inventory"))
+	var groups := {}
 	for item in counts:
-		var desc: String = prefs.word(item)
-		if game.Items.GIFTS.has(item): desc += prefs.t("　·　恶魔的礼物，绑定个人","    ·    Devil’s gift, bound")
-		line(details,"%s  ×%d" % [desc,counts[item]])
+		var category: String = item_category(item)
+		if not groups.has(category): groups[category] = []
+		groups[category].append(item)
+	for category in ["战斗用品","赌局道具","装备","旅途道具","情报与凭证"]:
+		if not groups.has(category): continue
+		line(details,category)
+		for item in groups[category]:
+			var desc: String = prefs.word(item)
+			if game.Items.GIFTS.has(item): desc += prefs.t("　·　恶魔的礼物，绑定个人","    ·    Devil’s gift, bound")
+			if item == game.Road.GLOVE: desc += prefs.t("　·　货车交流中可取桌角的钥匙。","    ·    Lift the corner key while talking at the cart.")
+			elif item == game.Road.VENOM: desc += prefs.t("　·　受邀同桌后使用一次，走私犯死亡，留下余货。","    ·    Use once at the offered meal. The smuggler dies and leaves his stock.")
+			elif item == "磨刀石": desc += prefs.t("　·　装进配饰栏，武器攻击威力 +1。","    ·    Equip in an accessory slot for +1 weapon power.")
+			line(details,"%s  ×%d" % [desc,counts[item]])
 	if game.table and id == game.wager_actor:
 		line(details,prefs.t("本场牌桌道具","Current wager items"))
 		var found := false
@@ -121,6 +141,13 @@ func show_owner(id: String) -> void:
 				found = true
 		if not found: line(details,prefs.t("暂无道具","No items"))
 
+func item_category(item: String) -> String:
+	if item in game.Items.GIFTS or item in game.Items.SHORT: return "赌局道具"
+	if game.Characters.slot(item) != "": return "装备"
+	if item in ["干粮","备用止血包"]: return "战斗用品"
+	if item in [game.Letter.LETTER,game.Letter.NOTICE,game.Letter.SEAT,game.Letter.RUBBING,"无主碑拓",game.Road.TIP] or item.ends_with("印记"): return "情报与凭证"
+	return "旅途道具"
+
 func change_gear(action: String) -> void:
 	if game.choose(action):
 		show_owner(owner_id)
@@ -128,6 +155,12 @@ func change_gear(action: String) -> void:
 
 func show_map(list: VBoxContainer) -> void:
 	var road = game.road
+	if game.stage == game.Stage.FORK:
+		var fork = road.fork_map
+		line(list,"岔路 · 沿路向东即可离开")
+		for place in fork.STOPS:
+			if fork.visible_on_map(place): line(list,fork.NAMES[place] + ("　· 队伍在此" if fork.nearby() == place else ""))
+		return
 	if not road:
 		line(list,prefs.t("此旅程没有驿道记录。","No road is recorded for this run."))
 		return
@@ -137,9 +170,11 @@ func show_map(list: VBoxContainer) -> void:
 	strip.custom_minimum_size.y = 54
 	list.add_child(strip)
 	for stop in road.STOPS:
-		if stop == "inn" and not road.has_inn: continue
+		if not road.visible_on_map(stop): continue
 		var status: String
 		if road.STOPS[stop] > road.limit(): status = prefs.t("前路未通","Road locked")
+		elif road.mail_case and stop in road.mail_case.SITES and not road.mail_case.available(stop): status = prefs.t("已办结","Resolved")
+		elif stop in ["pawn","dealer"] and road.market.closed.has(stop): status = prefs.t("已闭店","Closed")
 		elif stop == "inn" and road.rested: status = prefs.t("已休整","Rested")
 		elif stop == "cache" and road.cached: status = prefs.t("已取走行囊","Pack collected")
 		elif stop == "cart" and not road.closed.is_empty(): status = prefs.t("遭遇结束","Encounter resolved")
@@ -148,4 +183,4 @@ func show_map(list: VBoxContainer) -> void:
 		else: status = prefs.t("可前往","Accessible")
 		var nearby: bool = absf(road.x - float(road.STOPS[stop])) <= 72
 		var marker: String = prefs.t("　·　队伍在此","    ·    Party here") if nearby else ""
-		line(list,"%s    %s%s" % [prefs.word(road.NAMES[stop]),status,marker])
+		line(list,"%s    %s%s" % [prefs.word(road.stop_name(stop)),status,marker])

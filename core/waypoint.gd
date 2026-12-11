@@ -3,7 +3,7 @@ extends RefCounted
 const Items = preload("res://core/table_items.gd")
 enum Phase { DOOR, REWARD, TRAP, NOTARY, DONE }
 const REWARDS := {
-	"磨刀石":"持有者直接攻击伤害 +1", "备用止血包":"持有者每场多带一份止血包",
+	"磨刀石":"持有者直接攻击伤害 +1", "备用止血包":"持有者可在战斗中使用止血包回复生命",
 	"铁扣腕带":"持有者每次普通防御多得 1 盾", "苦艾药膏":"持有者使用止血包多回复 2 血"
 }
 # Prototype penalties of the false paradise. Bound to the signer.

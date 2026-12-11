@@ -2,7 +2,42 @@ extends RefCounted
 ## A three-slot boss encounter. options()/choose() are the only UI command boundary.
 const Curses = preload("res://core/curses.gd")
 const Characters = preload("res://core/characters.gd")
+const Skills = preload("res://core/combat_skills.gd")
+var enemy_skills := {}
+var kills_by_party := {}
+var common_uses := [0,0]
+var creature := ""
+const Creatures = preload("res://core/road_creatures.gd")
+var contact := ""
+var hit_by_party := false
+var flight
+var trial := false
+var court_door := false
+var witness := false
+var first_decree_void := false
+var court_evidence := {}
+var attack_counts := {}
+var prediction := ""
+var predictable := false
+var reacted := false
+var read_actor := ""
+var reading_mirror := ""
+const DECREES := ["防御","普攻","技能"]
+var mirror := false
+var merchant := ""
+var dealer_attacks := 0
+const DEALER_HP := 78
+const PAWN_HP := 84
+const DEALER_CHANGE := 5
+const PAWN_SHIELD := 10
+const PAWN_INTEREST := 2
+
+static func shop_warning(shop: String) -> String:
+	if shop == "dealer": return "奸商 · %d 生命。每轮我方每做 3 次攻击性行动，他立刻对出招者反击 %d 点。补刺不另计。" % [DEALER_HP,DEALER_CHANGE]
+	return "当铺掌柜 · %d 生命。每轮开头重设 %d 盾，有盾时每锤多打 %d 点。可以先破盾。" % [PAWN_HP,PAWN_SHIELD,PAWN_INTEREST]
+var modern := false
 const WEAPONS := {
+	"stone":["碎石","front",2],
 	"unarmed":["徒手","front",2],
 	"sword": ["刀剑", "front", 3],
 	"hammer": ["锤钝", "front", 3],
@@ -76,6 +111,7 @@ func _init(party: Dictionary, core: String, has_hook: bool, random: RandomNumber
 	leader = core
 	stolen = has_hook
 	rng = random
+	modern = roster.get(core,{}).has("common")
 	for id in roster:
 		weapons[id] = Characters.weapon(roster[id]) if roster[id].has("gear") else LOADOUTS[id][0]
 
@@ -129,17 +165,59 @@ func start() -> void:
 		var equipment: Array = person.get("items", [])
 		if afflicted(id,"暴怒"): unit.wrath = true
 		unit.hp = clampi(person.get("hp", unit.max_hp), 1, unit.max_hp)
-		unit.supplies += equipment.count("备用止血包")
-		if person.has("gear"): equipment = [person.gear.accessory]
+		unit.supplies = equipment.count("备用止血包") + (0 if modern and rules_version >= 12 else 1)
+		if person.has("gear"): equipment = [person.gear.accessory,person.gear.get("accessory2","")]
+		if modern:
+			unit.role = id
+			unit.common = person.common
+			unit.item_skill = Characters.SKILL_ITEMS.get(person.gear.get("skill_item",""),"")
+			unit.reinforced = 0
+			for trinket in equipment:
+				if str(trinket).begins_with("精制·"): unit.reinforced += 1
+			equipment = equipment.map(func(item): return Characters.base_item(item))
+			unit.sleeve = equipment.count("锈迹斑斑的袖剑")
+			unit.silver = equipment.count("镜背银扣")
+			unit.fool = equipment.count("愚者的盾牌")
+			unit.curses = person.get("curses",[]).duplicate()
 		unit.attack_bonus = maxi(0, int(person.get("attack_bonus", 0))) + equipment.count("磨刀石")
 		unit.guard_bonus = equipment.count("铁扣腕带")
 		unit.heal_bonus = equipment.count("苦艾药膏") * 2
-	if cart_fight or gate_fight:
+	if mirror:
+		for id in formation:
+			var clone: Dictionary = units[id].duplicate(true)
+			clone.side = 1
+			clone.name = "镜中" + str(clone.name)
+			units["mirror_"+id] = clone
+			lines[1].append("mirror_"+id)
+	elif creature != "":
+		var data: Array = Creatures.ENEMIES[creature]
+		_new_unit("boss",data[0],1,data[1],data[2])
+	elif trial:
+		_new_unit("boss","先判官",1,"hammer",30)
+	elif merchant != "" and rules_version >= 12:
+		if merchant == "dealer":
+			_new_unit("boss","奸商",1,"dagger",DEALER_HP)
+			units.boss.attack_bonus = 3
+		else:
+			_new_unit("boss","当铺掌柜",1,"hammer",PAWN_HP)
+			units.boss.attack_bonus = 2
+	elif merchant != "":
+		_new_unit("boss","当铺掌柜" if merchant == "pawn" else "奸商",1,"dagger",24)
+	elif cart_fight or gate_fight:
 		_new_unit("boss","走私犯" if cart_fight else "岗哨守卫",1,"sword",26)
 	else:
 		_new_unit("guard","持盾侍卫",1,"shield",18)
-		_new_unit("archer","提灯弩手",1,"bow",16)
+		if not witness: _new_unit("archer","提灯弩手",1,"bow",16)
 		_new_unit("boss","守门首领",1,"sword" if stolen else "hook",54)
+	if modern and not mirror:
+		for id in lines[1]:
+			if id == "boss" and not (creature in ["imp","toll"] or cart_fight or gate_fight or (merchant != "" and rules_version < 12)): continue
+			units[id].role = id if id in ["guard","archer"] else ("guard" if gate_fight else "smuggler")
+			var encounter := creature if creature != "" else merchant if merchant != "" else ("cart" if cart_fight else ("gate" if gate_fight else "final"))
+			var key := encounter + ":" + str(id)
+			if not enemy_skills.has(key): enemy_skills[key] = Characters.COMMON[rng.randi_range(0,Characters.COMMON.size()-1)]
+			units[id].common = enemy_skills[key]
+			units[id].item_skill = ""
 	for line in lines:
 		for i in line.size():
 			units[line[i]].max_ap = position_ap(i, line.size())
@@ -169,6 +247,8 @@ func targets(actor: String, reach: String) -> Array:
 
 func _new_round() -> void:
 	round_no += 1
+	if rules_version >= 12 and merchant == "pawn": units.boss.guard = PAWN_SHIELD
+	dealer_attacks = 0
 	if units.has("archer") and units.archer.hp > 0:
 		units.boss.guard = maxi(units.boss.guard, 6)
 		journal.append("提灯弩手点灯：首领获得 6 点护盾。")
@@ -189,15 +269,28 @@ func _next_actor() -> void:
 		var unit: Dictionary = units[turn]
 		if unit.hp <= 0:
 			continue
-		unit.guard = 0
+		if rules_version < 12 or merchant != "pawn" or turn != "boss": unit.guard = 0
+		unit.erase("hide")
+		unit.erase("scrap")
+		for ally in living(unit.side):
+			if units[ally].get("cover","") == turn: units[ally].erase("cover")
 		unit.hits = 0
 		if unit.toxin > 0:
 			unit.hp = maxi(0, int(unit.hp) - int(unit.toxin) * (2 if afflicted(turn,"暴怒") else 1))
 			unit.toxin = 0
+			if unit.hp == 0 and unit.get("poison_by_party",false) and turn in ["guard","archer"]: kills_by_party["final:"+turn] = true
 			if unit.hp == 0 and turn == wanted: wanted = ""
 			if _finished(): return
 			if unit.hp == 0: continue
 		ap = unit.max_ap
+		if unit.erase("borrowed_ap"): ap -= 1
+		if trial and turn == "boss":
+			for id in court_evidence:
+				if units[id].hp > 0:
+					_hit(id,4)
+					journal.append("先判官向%s宣判。" % units[id].name)
+			court_evidence.clear()
+			if _finished(): return
 		if unit.erase("disarmed"):
 			ap = maxi(0, ap - 2)
 			journal.append("%s花 2 点行动取回了武器。" % unit.name)
@@ -212,7 +305,9 @@ func party_defeated() -> bool:
 	return true
 
 func _finished() -> bool:
-	if units.boss.hp <= 0:
+	if modern and party_defeated():
+		result = "defeat"
+	elif (living(1).is_empty() if mirror else units.boss.hp <= 0):
 		result = "victory"
 	elif party_defeated():
 		result = "defeat"
@@ -223,11 +318,25 @@ func _finished() -> bool:
 func _enemy_turn() -> void:
 	var actor: Dictionary = units[turn]
 	var range_id: String = WEAPONS[actor.weapon][1]
-	while ap > 0 and phase == Phase.ACTIVE:
+	while ap > 0 and phase == Phase.ACTIVE and actor.hp > 0:
+		if creature == "imp" and not hit_by_party:
+			ap = 0
+			journal.append("小鬼继续数口袋里的东西。")
+			break
 		if cart_fight and not enraged and ap <= 2:
 			actor.guard += 3 * ap
 			ap = 0
 			break
+		if modern and actor.has("common") and ap == actor.max_ap:
+			var possible := skill_actions()
+			if not possible.is_empty() and rng.randi_range(1,100) <= 65:
+				var actions := possible.keys()
+				var pick: String = actions[rng.randi_range(0,actions.size()-1)]
+				var index := int(pick.get_slice(":",0).right(1))
+				var cost: int = Skills.DATA[Skills.names(actor)[index]][0]
+				if not sloth_misses(cost): play_skill(pick)
+				_finished()
+				continue
 		var available := targets(turn, range_id).duplicate()
 		if available.is_empty():
 			actor.guard += 3
@@ -237,14 +346,16 @@ func _enemy_turn() -> void:
 			actor.ammo = 2
 			ap -= 1
 			continue
-		if ap == 1 and actor.weapon == "shield":
-			actor.guard += 3
+		if ap == 1 and (actor.weapon == "shield" or actor.get("fool",false)):
+			defend(actor)
 			ap -= 1
 			continue
 		for id in available.duplicate():
 			if afflicted(id,"色欲"): available.append(id)
 		var victim: String = available[rng.randi_range(0, available.size()-1)]
-		_attack("basic", victim)
+		if modern:
+			if not sloth_misses(1): basic_action(victim)
+		else: _attack("basic", victim)
 		_finished()
 
 func _skill(index: int) -> Array:
@@ -263,7 +374,7 @@ func _ally_ahead(actor := "") -> String:
 	return nearest
 
 func afflicted(id: String, sin_name: String) -> bool:
-	return roster.has(id) and Curses.has(roster[id],sin_name)
+	return sin_name in units.get(id,{}).get("curses",[]) or (roster.has(id) and Curses.has(roster[id],sin_name))
 
 func _weapon_power() -> int:
 	var user: Dictionary = units[turn]
@@ -275,13 +386,18 @@ func _stone_damage(rear: bool) -> int:
 func _hit(target: String, damage: int) -> void:
 	var victim: Dictionary = units[target]
 	var attacker: Dictionary = units[turn]
+	if attacker.side == 0 and victim.side == 1 and damage > 0: hit_by_party = true
 	if target != turn and victim.side == attacker.side:
-		if roster.get(target, {}).get("envy_pact", false):
+		if afflicted(target,"嫉妒") or roster.get(target, {}).get("envy_pact", false):
 			journal.append("%s的嫉妒契约免除了这次友伤。" % victim.name)
 			return
 		damage = floori(damage * 0.5)
 		journal.append("误中%s，友伤减半至 %d。" % [victim.name, damage])
+	if victim.has("bounty") and victim.bounty != turn and victim.side != attacker.side:
+		damage += 2
+		victim.erase("bounty")
 	var lost := _apply_damage(victim, damage)
+	if modern and lost > 0 and victim.hp == 0 and attacker.side == 0 and target in ["guard","archer"]: kills_by_party["final:"+target] = true
 	if target == wanted:
 		if victim.hp == 0:
 			wanted = ""
@@ -293,6 +409,11 @@ func _hit(target: String, damage: int) -> void:
 func _apply_damage(victim: Dictionary, damage: int) -> int:
 	if afflicted(turn,"暴怒"): damage *= 2
 	if victim.get("wrath",false): damage *= 2
+	if mirror and units[turn].side == 1:
+		# Carry fifths of a point across hits so low-power attacks also earn the full 20%.
+		var fifths := damage + int(units[turn].get("mirror_fifths",0))
+		damage += floori(fifths / 5.0)
+		units[turn].mirror_fifths = fifths % 5
 	var absorbed := mini(victim.guard, damage)
 	victim.guard -= absorbed
 	var lost := mini(victim.hp, damage - absorbed)
@@ -307,7 +428,7 @@ func _attack(move: String, target: String) -> void:
 	var spec: Array = WEAPONS[weapon] if basic else _skill(int(move.right(1)))
 	var reach: String = spec[-2]
 	var damage: int = spec[-1]
-	if user.side == 0:
+	if user.side == 0 or mirror or (rules_version >= 12 and merchant != ""):
 		damage += int(user.attack_bonus)
 	ap -= 1 if basic else int(spec[1])
 	if move == "skill0" and turn == "scavenger" and rules_version >= 5:
@@ -323,25 +444,30 @@ func _attack(move: String, target: String) -> void:
 			if not intercept.is_empty():
 				target = intercept
 				journal.append("%s中了栽赃，转而攻击%s。" % [user.name, units[target].name])
+		if turn == "boss" and creature == "bell_warden" and user.hits == 4:
+			damage += 6
+			journal.append("第五响，全队承受重击。")
 		if weapon == "gun": user.ammo -= 1
 		if weapon == "sword" and user.hits > 0: damage += 1
 		if turn == "boss" and stolen: damage -= 2
 		user.hits += 1
 	var affected := targets(turn, reach) if reach == "all" else [target]
-	if turn != "plague" and afflicted(turn,"嫉妒"):
-		var allies := living(0)
+	if user.get("role",turn) != "plague" and afflicted(turn,"嫉妒"):
+		var allies := living(user.side)
 		allies.erase(turn)
 		if not allies.is_empty() and rng.randi_range(1,100) <= Curses.ENVY_STRAY_PERCENT:
 			if reach == "all": affected.append(allies[0])
 			else: affected = [allies[0]]
-	if turn == "plague":
+	if user.get("role",turn) == "plague":
 		affected = living(1) + living(0)
 		affected.erase(turn)
 	for victim in affected:
 		var enemy: Dictionary = units[victim]
+		if basic and rules_version >= 12 and merchant == "pawn" and turn == "boss" and user.guard > 0: damage += PAWN_INTEREST
 		if basic and weapon == "hammer": enemy.guard = maxi(0, int(enemy.guard) - 3)
 		_hit(victim, damage)
-		if basic and weapon == "poison" and not (enemy.side == user.side and roster.get(victim,{}).get("envy_pact",false)):
+		if basic and weapon == "poison" and not (enemy.side == user.side and (roster.get(victim,{}).get("envy_pact",false) or afflicted(victim,"嫉妒"))):
+			if modern: enemy.poison_by_party = user.side == 0
 			enemy.toxin = mini(6, int(enemy.toxin) + (4 if afflicted(turn,"暴怒") else 2))
 
 func _tactic_options(out: Dictionary) -> void:
@@ -432,7 +558,7 @@ func options() -> Dictionary:
 			out["line:" + ",".join(order)] = "阵位　" + " → ".join(names)
 		for id in roster:
 			var choices: Array = [] if roster[id].has("gear") else LOADOUTS[id].duplicate()
-			if stolen: choices.append("hook")
+			if stolen and not modern: choices.append("hook")
 			for weapon in choices:
 				if weapons[id] != weapon:
 					out["equip:" + id + ":" + weapon] = "%s装备%s" % [roster[id].name, WEAPONS[weapon][0]]
@@ -444,14 +570,18 @@ func options() -> Dictionary:
 	if weapon != "gun" or user.ammo > 0:
 		_attack_options(out, "basic", WEAPONS[weapon][0] + "普攻", 1, WEAPONS[weapon][1])
 	if weapon == "gun" and user.ammo < 2: out["reload"] = "装填至两发（1 点）"
-	_skill_options(out)
-	out["defend"] = "防御（1 点，获得 %d 护盾）" % (3 + user.guard_bonus)
-	if user.supplies > 0 and user.hp < user.max_hp: out["heal"] = "使用止血包（1 点，回复 %d）" % (6 + user.heal_bonus)
+	if modern: out.merge(skill_actions())
+	else: _skill_options(out)
+	out["defend"] = "防御（1 点，获得 %d 护盾）" % defense_gain(user)
+	if user.supplies > 0 and user.hp < user.max_hp:
+		out["heal"] = "使用止血包（1 点，回复 %d，余 %d 份）" % [6+user.heal_bonus,user.supplies] if modern and rules_version >= 12 else "使用止血包（1 点，回复 %d）" % (6+user.heal_bonus)
 	if "干粮" in roster[turn].get("items",[]) and user.hp < user.max_hp:
 		out["eat"] = "吃一份干粮（1 点，%s）" % ("回复全部生命" if afflicted(turn,"暴食") else "回复 4 生命")
+	if trial and not court_door and ap >= 2: out.bolt_door = "扳下旁听席门闩（2 点，阻止被告逃走）"
 	out["end_turn"] = "收手（剩 %d 点）" % ap
 	if weapon == "shield" and ap >= 2: out["end_turn"] += " · 架盾 +7"
-	out["escape"] = "尝试撤离（结束本次行动）"
+	if flight == null or flight.may_flee(contact):
+		out["escape"] = "尝试撤离（结束本次行动）" if flight == null else "逃过去（50%%，怯懦 +%d，结束行动）" % flight.fear_cost(roster[turn],contact)
 	return out
 
 func choose(action: String) -> bool:
@@ -469,27 +599,62 @@ func choose(action: String) -> bool:
 			"begin": start()
 		return true
 	var unit: Dictionary = units[turn]
-	if args[0] != "end_turn" and afflicted(turn,"怠惰") and rng.randi_range(1,100) <= Curses.SLOTH_MISS_PERCENT:
-		var spent := ap if args[0] == "escape" else 1
+	if args[0] == "escape" and flight != null: journal.append("逃跑尝试使%s怯懦 +%d。" % [unit.name,flight.attempt(roster[turn],contact)])
+	if args[0] != "end_turn" and afflicted(turn,"怠惰"):
+		var spent := ap if args[0] == "escape" else (2 if args[0] == "bolt_door" else 1)
 		if args[0].begins_with("skill"):
 			var index := int(args[0].right(1))
-			spent = TACTIC_INFO[TACTICS[turn][index]][1] if TACTICS.has(turn) else _skill(index)[1]
-		ap = maxi(0,ap-spent)
-		journal.append("%s因怠惰未能行动，消耗 %d 点。" % [unit.name,spent])
-		if ap == 0: _next_actor()
-		return true
+			if modern: spent = Skills.DATA[Skills.names(unit)[index]][0]
+			else: spent = TACTIC_INFO[TACTICS[turn][index]][1] if TACTICS.has(turn) else _skill(index)[1]
+		if sloth_misses(spent):
+			if ap == 0: _next_actor()
+			return true
+	var attack := ""
+	if modern and rules_version >= 11:
+		if args[0] == "basic": attack = "普攻"
+		elif args[0].begins_with("skill"):
+			var skill: String = Skills.names(unit)[int(args[0].right(1))]
+			if skill in Skills.OFFENSIVE: attack = skill
+		if mirror and round_no == 1 and turn == read_actor and units[reading_mirror].hp > 0:
+			if attack == prediction:
+				var cost: int = 1 if args[0] == "basic" else Skills.DATA[attack][0]
+				ap -= cost
+				journal.append("重复的%s被镜像识破，落空并消耗 %d 点。" % [attack,cost])
+				if ap == 0: _next_actor()
+				return true
+			if (args[0] == "defend" and not predictable) or args[0].begins_with("skill") or args[0] == "basic":
+				read_actor = ""
+				journal.append("变招，镜中的动作慢了一拍。")
+		if attack != "":
+			if not mirror: attack_counts[attack] = int(attack_counts.get(attack,0))+1
+			elif mirror_interrupt(attack):
+				if _finished(): return true
+				if unit.hp <= 0:
+					_next_actor()
+					return true
+				if action not in options(): return true
+		if trial:
+			var category := "技能" if args[0].begins_with("skill") else str({"basic":"普攻","defend":"防御"}.get(args[0],""))
+			if category != "" and category == decree():
+				court_evidence[turn] = true
+				journal.append("%s被记下一份证据。" % unit.name)
 	match args[0]:
+		"bolt_door":
+			court_door = true
+			ap -= 2
+			journal.append("侧门已闩上。被告无法逃走。")
 		"eat":
 			roster[turn].items.erase("干粮")
 			unit.hp = unit.max_hp if afflicted(turn,"暴食") else mini(unit.max_hp,unit.hp+4)
 			ap -= 1
 		"end_turn":
+			if unit.erase("scrap"): unit.guard += ap
 			if unit.weapon == "shield" and ap >= 2:
 				unit.guard += 7
 				journal.append("%s留力架盾，护盾 +7。" % unit.name)
 			ap = 0
 		"defend":
-			unit.guard += 3 + int(unit.guard_bonus)
+			defend(unit)
 			ap -= 1
 		"reload":
 			unit.ammo = 2
@@ -497,21 +662,164 @@ func choose(action: String) -> bool:
 		"heal":
 			unit.hp = mini(unit.max_hp, int(unit.hp) + 6 + int(unit.heal_bonus))
 			unit.supplies -= 1
+			if modern and rules_version >= 12: roster[turn].items.erase("备用止血包")
 			ap -= 1
 		"escape":
-			if turn != "patient" and not afflicted(turn,"怠惰"): roster[turn].fear = mini(100, int(roster[turn].fear) + 5)
+			if flight == null and turn != "patient" and not afflicted(turn,"怠惰"): roster[turn].fear = mini(100, int(roster[turn].fear) + 5)
 			ap = 0
 			if rng.randi_range(0, 1) == 0:
 				result = "escape"
 				phase = Phase.DONE
 			journal.append("撤离成功。" if phase == Phase.DONE else "撤离失败。")
 		_:
-			if rules_version >= 6 and TACTICS.has(turn) and args[0].begins_with("skill"):
+			if modern and args[0].begins_with("skill"): play_skill(action)
+			elif modern and args[0] == "basic": basic_action(args[1])
+			elif rules_version >= 6 and TACTICS.has(turn) and args[0].begins_with("skill"):
 				_use_tactic(int(args[0].right(1)), args[1])
 			else:
 				_attack(args[0], args[1])
-	if phase == Phase.ACTIVE and not _finished() and ap == 0:
+	if phase == Phase.ACTIVE and not _finished() and (ap == 0 or unit.hp <= 0):
 		_next_actor()
+	return true
+
+func sloth_misses(cost: int) -> bool:
+	if not afflicted(turn,"怠惰") or rng.randi_range(1,100) > Curses.SLOTH_MISS_PERCENT: return false
+	ap = maxi(0,ap-cost)
+	journal.append("%s因怠惰未能行动，消耗 %d 点。" % [units[turn].name,cost])
+	return true
+
+func defense_gain(unit: Dictionary) -> int:
+	var total := 3 + int(unit.get("guard_bonus",0)) + int(unit.get("reinforced",0))
+	total += 2*int(unit.get("fool",0))
+	if unit.get("silver",0): total += living(1-unit.side).size()*int(unit.silver)
+	return total
+
+func defend(unit: Dictionary) -> void:
+	unit.guard += defense_gain(unit)
+	if not unit.get("fool",false): return
+	var allies := living(unit.side)
+	allies.erase(turn)
+	if allies.is_empty(): return
+	var roll := rng.randi_range(1,100)
+	if roll <= 25:
+		for ally in allies: units[ally].cover = turn
+		journal.append("%s举盾掩护同伴。" % unit.name)
+	elif roll <= 50:
+		unit.hide = true
+		journal.append("%s举盾倒地装死。" % unit.name)
+
+func skill_actions() -> Dictionary:
+	var out := {}
+	var names := Skills.names(units[turn])
+	for i in names.size():
+		var skill: String = names[i]
+		var info: Array = Skills.DATA[skill]
+		if ap < info[0]: continue
+		for target in Skills.targets(self,skill):
+			var title: String = "全体" if target == "all" else units[target].name
+			out["skill%d:%s"%[i,target]] = "%s · %s（%d 点，%s）"%[skill,title,info[0],info[2]]
+	return out
+
+func intercept(target: String) -> String:
+	if not units.has(target) or units[target].side == units[turn].side: return target
+	var victim: Dictionary = units[target]
+	var cover: String = victim.get("cover","")
+	if victim.erase("cover") and units[cover].hp > 0: return cover
+	if victim.erase("hide"):
+		var others := living(victim.side)
+		others.erase(target)
+		if not others.is_empty(): return others[rng.randi_range(0,others.size()-1)]
+	return target
+
+func after_attack(target: String) -> void:
+	var unit: Dictionary = units[turn]
+	for strike in int(unit.get("sleeve",0)):
+		var foes := living(1-unit.side)
+		if not foes.is_empty():
+			var victim: String = target if target in foes else foes.front()
+			_hit(victim,1)
+	if unit.erase("sentence"):
+		if unit.side == 1: hit_by_party = true
+		unit.hp = maxi(0,unit.hp-3)
+	if rules_version >= 12 and merchant == "dealer" and unit.side == 0 and units.boss.hp > 0:
+		dealer_attacks += 1
+		if dealer_attacks % 3 == 0 and unit.hp > 0:
+			var attacker := turn
+			turn = "boss"
+			journal.append("奸商找零，反击出招者。")
+			_hit(attacker,DEALER_CHANGE)
+			turn = attacker
+
+func basic_action(target: String) -> void:
+	var u: Dictionary = units[turn]
+	if WEAPONS[u.weapon][1] != "all" and u.get("role","") != "plague": target = intercept(target)
+	_attack("basic",target)
+	after_attack(target)
+
+func play_skill(action: String) -> void:
+	var args := action.split(":")
+	var skill: String = Skills.names(units[turn])[int(args[0].right(1))]
+	var target := args[1]
+	if skill in Skills.OFFENSIVE and target != "all":
+		target = intercept(target)
+		var unit: Dictionary = units[turn]
+		if unit.get("role","") == "plague" and skill != "全力石击":
+			var side: int = unit.side
+			var victims := living(1-side)+living(side)
+			victims.erase(turn)
+			var cost: int = Skills.DATA[skill][0]
+			var prior: int = common_uses[side]
+			var remaining := ap-cost
+			for id in victims:
+				ap = remaining+cost
+				common_uses[side] = prior
+				Skills.use(self,skill,id)
+			ap = remaining
+			after_attack(target)
+			return
+	Skills.use(self,skill,target)
+	if skill in Skills.OFFENSIVE: after_attack(target)
+
+func decree() -> String:
+	if round_no == 1 and first_decree_void: return ""
+	return DECREES[(maxi(1,round_no)-1)%DECREES.size()]
+
+func read_opener() -> void:
+	var most := 0
+	var total := 0
+	for key in attack_counts:
+		total += int(attack_counts[key])
+		if attack_counts[key] > most:
+			most = attack_counts[key]
+			prediction = key
+	# Four strikes are the minimum history for a committed read. Cross-multiply to keep the threshold exact.
+	predictable = most >= 4 and most * 3 >= total * 2
+
+func break_read_hint() -> String:
+	return "过去一招用得太多，须换一招普攻或技能，或撑过首轮。防御仍可挡伤。" if predictable else "防御或改用另一招可解除。"
+
+func mirror_interrupt(attack: String) -> bool:
+	if round_no != 1 or reacted or attack != prediction: return false
+	var actor := turn
+	var enemies := living(1)
+	var pos := living(0).find(actor)
+	if pos < 0 or pos >= enemies.size(): return false
+	var rival: String = enemies[pos]
+	var unit: Dictionary = units[rival]
+	if unit.has("disarmed") or (unit.weapon == "gun" and unit.ammo == 0): return false
+	if actor not in targets(rival,WEAPONS[unit.weapon][1]): return false
+	reacted = true
+	unit.borrowed_ap = true
+	var actor_ap := ap
+	turn = rival
+	ap = 1
+	journal.append("%s看穿%s，预支 1 行动点抢攻。" % [unit.name,prediction])
+	if not sloth_misses(1):
+		basic_action(actor)
+		read_actor = actor
+		reading_mirror = rival
+	turn = actor
+	ap = actor_ap
 	return true
 
 func summary() -> String:
@@ -521,11 +829,28 @@ func summary() -> String:
 		var order := []
 		for id in formation: order.append(roster[id].name)
 		var foe := "刀剑（钩爪已被偷走）" if stolen else "钩爪（专打末位）"
+		if creature == "bell_warden": return "驿道收钟人 · 44 生命。钟声打全队，每次行动的第五响额外 +6。缴械能截断连响。"
+		if creature != "": return "%s · %d 生命。" % [Creatures.ENEMIES[creature][0],Creatures.ENEMIES[creature][2]]
+		if trial: return "先判官 · 30 生命。每轮公布一条禁令，违令者在先判官行动时受 4 点伤害。首轮%s。" % ("禁令已撤销" if first_decree_void else "禁止防御")
+		if witness: return "证人调走提灯弩手。敌阵为持盾侍卫、守门首领，本战没有灯盾。"
+		if mirror:
+			var tell := " 首轮看穿「%s」：对位镜像可预支 1 点抢攻一次。被看穿者再重复会落空。%s" % [prediction,break_read_hint()] if prediction != "" else ""
+			return "镜像队伍复制我方开场阵容、技能和配饰，造成 1.2 倍伤害。须击败全队。"+tell
+		if merchant != "": return shop_warning(merchant) if rules_version >= 12 else "商人拔出了随身匕首。"
 		if cart_fight or gate_fight:
 			var identity := "走私犯" if cart_fight else "岗哨守卫"
 			return "敌阵　%s · 26 血，%s。\n已选阵位　%s" % [identity, "会连续进攻" if enraged or gate_fight else "会留力防御", " → ".join(order)]
 		return "敌阵　持盾侍卫（3 点） → 提灯弩手（4 点） → 守门首领·%s（5 点，54 血）\n提灯弩手存活时每轮开始为首领提供 6 盾。\n装备　%s\n已选阵位　%s" % [foe, "、".join(kit), " → ".join(order)]
 	var rows := ["第 %d 轮　%s行动　剩余 %d / %d 点" % [round_no, units[turn].name, ap, units[turn].max_ap]]
+	if trial:
+		rows.append("侧门已闩上。" if court_door else "侧门开着。道具栏可花 2 点闩门，否则先判官倒下时被告会逃走。")
+		rows.append("本轮禁止%s，违令者在宣判时受 4 点伤害。" % decree() if decree() != "" else "判词已撤销，本轮没有禁令。")
+		for id in court_evidence: rows.append("%s等待宣判。" % units[id].name)
+	if rules_version >= 12 and merchant == "dealer": rows.append("奸商找零：再做 %d 次攻击性行动触发反击。" % (3-dealer_attacks%3))
+	if rules_version >= 12 and merchant == "pawn": rows.append("收息：%s" % ("封当盾仍在，每锤额外 +%d。" % PAWN_INTEREST if units.boss.guard > 0 else "已破盾，本轮锤击不再加伤。"))
+	if mirror and round_no == 1:
+		if not reacted and prediction != "": rows.append("镜像正等你使用「%s」。" % prediction)
+		elif read_actor != "" and units[reading_mirror].hp > 0: rows.append("%s已被看穿，重复「%s」会落空。%s" % [units[read_actor].name,prediction,break_read_hint()])
 	for side in 2:
 		var tokens := []
 		for id in living(side):

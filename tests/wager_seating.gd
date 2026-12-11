@@ -85,6 +85,8 @@ func refusals_and_limits() -> void:
 	g.members.smuggler.fatal_pact = true
 	g.members.smuggler.fear = 0
 	g.road.progress = 2
+	g.road.creatures.toll_clear = true
+	g.road.creatures.bell_clear = true
 	visit(g,"boss")
 	check(g.choose("demon") and g.options().keys() == ["smuggler"],"only signer can wager for release")
 	g.choose("smuggler")
