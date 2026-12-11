@@ -5,6 +5,9 @@ config/name="恶魔的唾弃"
 run/main_scene="res://Start.tscn"
 config/features=PackedStringArray("4.3", "GL Compatibility")
 
+[autoload]
+Preferences="*res://preferences.gd"
+
 [display]
 window/size/viewport_width=900
 window/size/viewport_height=640

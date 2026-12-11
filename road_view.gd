@@ -11,6 +11,7 @@ var destination := -1.0
 var last_stop := "-"
 var stride := 0.0
 var party_size := 1
+@onready var prefs = get_node("/root/Preferences")
 
 func _ready() -> void:
 	custom_minimum_size = Vector2(0, 275)
@@ -34,15 +35,15 @@ func _update_prompt() -> void:
 	var stop: String = road.nearby()
 	if stop != last_stop:
 		last_stop = stop
-		prompt_changed.emit("靠近地点后互动" if stop.is_empty() else "互动 · " + str(road.NAMES[stop]))
+		prompt_changed.emit(prefs.t("靠近地点后互动","Approach a landmark") if stop.is_empty() else prefs.t("互动 · ","Interact · ") + prefs.word(road.NAMES[stop]))
 
 func _input(event: InputEvent) -> void:
 	if not is_visible_in_tree() or not is_inside_tree(): return
 	if event is InputEventKey and event.pressed and not event.echo:
-		if event.keycode == KEY_E:
+		if event.is_action_pressed("journey_interact"):
 			get_viewport().set_input_as_handled()
 			interact()
-		elif event.keycode in [KEY_LEFT, KEY_RIGHT, KEY_A, KEY_D]:
+		elif event.is_action_pressed("journey_walk_left") or event.is_action_pressed("journey_walk_right"):
 			destination = -1
 			set_process(true)
 			get_viewport().set_input_as_handled()
@@ -59,7 +60,7 @@ func _gui_input(event: InputEvent) -> void:
 			set_process(true)
 
 func _process(delta: float) -> void:
-	var axis := int(Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT)) - int(Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT))
+	var axis := int(Input.is_action_pressed("journey_walk_right")) - int(Input.is_action_pressed("journey_walk_left"))
 	var before: float = road.x
 	if axis:
 		road.x = clampf(before + axis * WALK_SPEED * delta, 30, road.limit())
@@ -74,7 +75,7 @@ func _process(delta: float) -> void:
 		set_process(false)
 
 func caption(x: float, y: float, words: String, color := Color.WHITE) -> void:
-	draw_string(ThemeDB.fallback_font, Vector2(x - 76, y), words, HORIZONTAL_ALIGNMENT_CENTER, 152, 15, color)
+	draw_string(ThemeDB.fallback_font, Vector2(x - 76, y), prefs.word(words), HORIZONTAL_ALIGNMENT_CENTER, 152, 15, color)
 
 func _draw() -> void:
 	if road == null: return

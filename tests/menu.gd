@@ -40,6 +40,10 @@ func walk_to(journey, stop: String) -> void:
 	map._input(key)
 
 func verify() -> void:
+	# This fixture drives Chinese captions and the default E key, independently of the player's saved profile.
+	var prefs = root.get_node("Preferences")
+	prefs.set_language("zh")
+	prefs.restore_keys()
 	var path: String = ProjectSettings.get_setting("application/run/main_scene")
 	expect(path == "res://Start.tscn", "Expected title screen as project entry point")
 	change_scene_to_file(path)

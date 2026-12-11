@@ -38,7 +38,7 @@ func prop(action: String, caption: String) -> Button:
 	return button
 
 func words(x: float, y: float, width: float, value: String, tint := IVORY, font_size := 16) -> void:
-	draw_string(ThemeDB.fallback_font,Vector2(x,y),value,HORIZONTAL_ALIGNMENT_CENTER,width,font_size,tint)
+	draw_string(ThemeDB.fallback_font,Vector2(x,y),get_node("/root/Preferences").word(value),HORIZONTAL_ALIGNMENT_CENTER,width,font_size,tint)
 
 func _draw() -> void:
 	if game == null: return
