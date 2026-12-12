@@ -150,6 +150,14 @@ func price(game) -> int:
 	var total := stock.size() * (12 if speaker == "swindler" else 9)
 	return ceili(total/2.0) if goods and goods.discounted else total
 
+func will_pay_to_switch(game, id: String) -> bool:
+	# The last point of patience closes the table before blood is collected.
+	return game.stage == game.Stage.CART and tab in ["talk","trade"] and int(patience.get(npc,0)) > 1 and game.Curses.has(game.members[id],"色欲")
+
+func blood_warning(game, person: Dictionary) -> String:
+	var cost: int = game.Curses.BLOOD_PRICE
+	return "支付 %d 生命%s" % [cost,"，将阵亡" if person.hp <= cost else ""]
+
 func choices(game) -> Dictionary:
 	var out := {}
 	if game.stage == game.Stage.ROAD:
@@ -175,14 +183,21 @@ func choices(game) -> Dictionary:
 		game.Stage.BOSS:
 			var proof: bool = TIP in person.items and "无主碑拓" in person.items
 			if mail_case and mail_case.RUBBING in person.items: proof = true
-			if speaker != "patient" and person.pride >= 80 and (not game.modern_run() or proof):
+			if game.has_finale():
+				if game.Finale.has_answer(game): out.final_answer = game.Finale.STRANGERS[finale].answer
+				if finale!=game.Finale.BORROWER and game.Finale.knows_name(game):
+					out.intimidate = "叫出真名，封住首轮招牌技后开战"
+			elif speaker != "patient" and person.pride >= 80 and (not game.modern_run() or proof):
 				out.intimidate = "交流 · 出示碑拓，叫出守门人的名字"
 			if mail_case and mail_case.SEAT in person.items: out.call_witness = "出示证人席牌，调走提灯弩手后开战"
 		game.Stage.CART:
 			if goods: out.merge(goods.table_options(self,person))
 			if not game.origin_id.is_empty(): out["cart_wager"] = "赌博"
-			if tab != "talk" and speaker != "patient": out["talk"] = "交流（支付 3 生命）" if game.Curses.has(person,"色欲") else "交流"
-			if tab != "trade": out["trade"] = "交易（支付 3 生命，货物免金币）" if game.Curses.has(person,"色欲") else "交易"
+			var cost := blood_warning(game,person) if game.Curses.has(person,"色欲") else ""
+			if tab != "talk" and speaker != "patient": out["talk"] = "交流（%s）" % cost if cost != "" else "交流"
+			if tab != "trade":
+				if cost != "" and person.hp > game.Curses.BLOOD_PRICE: cost += "，货物免金币"
+				out["trade"] = "交易（%s）" % cost if cost != "" else "交易"
 			if tab == "trade":
 				if speaker == "sheriff" and "警徽" in person.items: out["badge"] = "把警徽放在货箱上"
 				if stock.size() >= 2 and (game.Curses.has(person,"色欲") or game.coins >= price(game)):
@@ -201,6 +216,7 @@ func choices(game) -> Dictionary:
 		if id == speaker: continue
 		var left: int = patience[npc] - 1
 		var warning := "将收桌" if left == 0 else "剩 %d 耐心" % left
+		if will_pay_to_switch(game,id): warning += "，" + blood_warning(game,game.members[id])
 		out["speak:" + id] = "换%s出面（%s）" % [game.members[id].name, warning]
 	return out
 
@@ -280,7 +296,12 @@ func act(action: String, game) -> void:
 			spend_patience(game)
 			game.start_battle(false)
 			game.battle.witness = true
-		"intimidate": game.finish("守门人听见%s的声音，主动让出了大门。" % game.members[speaker].name)
+		"final_answer": game.Finale.answer(game)
+		"intimidate":
+			if game.has_finale():
+				game.start_battle(false)
+				game.battle.silenced_opening = true
+			else: game.finish("守门人听见%s的声音，主动让出了大门。" % game.members[speaker].name)
 		"road_leave":
 			if creatures and npc in creatures.BLOCKERS: x = STOPS[npc]-96.
 			game.stage = game.Stage.ROAD

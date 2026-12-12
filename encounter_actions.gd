@@ -23,7 +23,9 @@ const NAMES := {
 	"challenge_signature":["核验笔迹","Check the signature"], "trace_name":["拓下真名","Take a rubbing"],
 	"case_leave":["返回驿道","Return to the road"], "back_fork":["返回岔路","Return to the fork"]
 }
-const PROPS := {"find_seam":"屠夫的眼球","pay_tooth":"哑童的乳牙","redeem_note":"棺材铺的欠条","cast_key":"守灵人的蜡手","badge":"警徽","curse":"寂宴印","lift":"盗贼手套","bluff":"职业骗子手册"}
+static var PROPS := preload("res://core/night_goods.gd").TABLE_ACTIONS.merged({
+	"badge":"警徽","curse":"寂宴印","lift":"盗贼手套","bluff":"职业骗子手册"
+})
 const EXITS := ["leave","decline","back_fork","case_leave","road_leave","slip_past"]
 
 var keyboard_hint := Label.new()
@@ -38,13 +40,42 @@ func place(flow: Control, button: Button, id: String, title: String, hint: Strin
 	button.text = title
 	button.tooltip_text = hint
 	button.set_meta("encounter_action",id)
-	button.custom_minimum_size = Vector2(80,36)
+	var stamp := ""
+	if id in FIGHTS: stamp="attack"
+	elif id in ["trade","talk"]: stamp=id
+	elif id in BETS or id=="wagers": stamp="wager"
+	elif id in EXITS: stamp="escape"
+	elif id=="final_answer": stamp="skill2"
+	if not stamp.is_empty():
+		preload("res://gallery.gd").emblem(button,stamp,26)
+	elif PROPS.has(id):
+		var art := preload("res://gallery.gd").item(PROPS[id])
+		if art:
+			button.icon=art
+			button.add_theme_constant_override("icon_max_width",24)
+			button.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	button.custom_minimum_size = Vector2(110,44) if stamp!="" else Vector2(80,36)
+	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	flow.add_child(button)
 	button.focus_entered.connect(func():
-		keyboard_hint.text = hint
-		keyboard_hint.visible = not button.is_hovered() and not hint.is_empty())
+		keyboard_hint.text = button.tooltip_text
+		keyboard_hint.visible = not button.is_hovered() and not button.tooltip_text.is_empty())
 	button.focus_exited.connect(keyboard_hint.hide)
 	button.mouse_entered.connect(keyboard_hint.hide)
+
+func wager_hint(game, prefs, member: String, key: String) -> String:
+	if key == "demon": return prefs.t("赢则解除赌约，输则献祭全队。","Win to break the pact. Lose the whole party on defeat.")
+	var win := ""
+	match key:
+		"fight":
+			win = prefs.t("赢则弩手退场。","Win to dismiss the archer.") if game.stage == game.Stage.BOSS else prefs.t("赢则放行。","Win to pass.")
+		"wager_3": win = prefs.t("赢得首领印记，弩手退场。","Win the boss seal and dismiss the archer.")
+		"steal_hook": win = prefs.t("赢得钩爪，随后开战。","Win the hook before battle.")
+		_: win = prefs.t("赢得印记。","Win the seal.")
+	var loss: String = prefs.t("输则罚金、增加怯懦、降低傲慢。","Lose gold and pride, and gain fear on defeat.")
+	if key == "fight": loss = prefs.t("输则上桌者阵亡。","The seated player dies on defeat.")
+	if game.members[member].get("fatal_pact",false): loss = prefs.t("致命赌约生效，输则旅程结束。","Fatal pact active. Defeat ends the run.")
+	return win + (" " if prefs.language == "en" else "") + loss
 
 func build(game, prefs, actions: Dictionary, board, caption: Callable) -> void:
 	var primary := row()
@@ -63,7 +94,8 @@ func build(game, prefs, actions: Dictionary, board, caption: Callable) -> void:
 		if id in ["trade","talk"] and game.stage == game.Stage.CART and not actions.has(id) and game.road.tab == id and actions.has("road_leave") and not game.road.refuses():
 			var current := Button.new()
 			current.text = prefs.t(NAMES[id][0],NAMES[id][1])
-			current.custom_minimum_size = Vector2(80,36)
+			preload("res://gallery.gd").emblem(current,id,26)
+			current.custom_minimum_size = Vector2(110,44)
 			current.disabled = true
 			primary.add_child(current)
 			continue
@@ -107,13 +139,13 @@ func build(game, prefs, actions: Dictionary, board, caption: Callable) -> void:
 								for bet in stakes.get_children():
 									var key: String = bet.get_meta("encounter_action")
 									bet.visible = game.eligible_for_wager(member,key,game.stage)
+									bet.tooltip_text = wager_hint(game,prefs,member,key) if bet.visible else ""
 								stakes.show())
 				flow = stakes
 				title = prefs.t(BETS[id][0],BETS[id][1])
 				if game.chapters and game.stage == game.Stage.BOSS and id == "fight":
 					title = prefs.t("赌撤走弩手","Wager to dismiss the archer")
-				if game.chapters and game.stage == game.Stage.BOSS and id in ["fight","wager_3"]:
-					hint = prefs.t("赢牌后，弩手退出终战。","Win to remove the archer from the final battle.")
+				if game.chapters: hint = "" # Populated only after choosing a player.
 			if wagers.size() == 1: hint = ""
 		elif NAMES.has(id):
 			title = prefs.t(NAMES[id][0],NAMES[id][1])

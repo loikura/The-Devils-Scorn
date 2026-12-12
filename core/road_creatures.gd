@@ -6,6 +6,7 @@ const PREMIUM := ["愚者的盾牌","送葬钩","错印勘误章"]
 const ENEMIES := {"imp":["无心小鬼","stone",12],"toll":["截票差役","hammer",32],"bell_warden":["驿道收钟人","bell",44]}
 var lots := {"imp":["纸","笔","干粮"],"gate":["干粮","备用止血包"],"toll":["铁扣腕带","备用止血包"]}
 var imp_dead := false
+var shared_bread := false
 var toll_clear := false
 var bell_clear := false
 var streak := 0
@@ -47,6 +48,10 @@ func choices(game) -> Dictionary:
 	var out := {"creature_fight":"动手","road_leave":"退回驿道"}
 	if place == "imp":
 		out.road_leave = "让它继续数东西，离开"
+		if game.rules_version>=16 and game.chapters and game.road.finale=="" and not shared_bread and "干粮" in game.members[game.road.speaker].items:
+			out.share_bread = "分它半块面包（耗一份干粮）"
+		if not lots.imp.is_empty() and game.Road.Goods.LUNCHBOX in game.members[game.road.speaker].items:
+			out.feed_imp = "拿饭盒换小鬼的余物（%s）" % "、".join(lots.imp)
 		return out
 	if may_flee(place): out.slip_past = game.flight_caption(place)
 	if game.road.assaulted.has(place): return out

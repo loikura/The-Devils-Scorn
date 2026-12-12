@@ -31,4 +31,5 @@ func final_chapter() -> bool:
 	return visited.size() > REGULAR_COUNT
 
 func heading() -> String:
+	if visited.is_empty(): return REGIONS[0]
 	return ("最终章" if final_chapter() else "第 %d 章" % visited.size()) + "　" + visited.back()

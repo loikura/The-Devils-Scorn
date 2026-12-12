@@ -42,10 +42,12 @@ func choices(game) -> Dictionary:
 				out.erase("open_letter")
 				return out
 			if LETTER in bag: out.deliver_letter = "把原信递给被告，请他亲手签收"
+			if game.Road.Goods.AFFIDAVIT in bag: out.blank_testimony = "请被告在空白证词上按印（撤案，不领席牌）"
 			if NOTICE in bag: out.file_notice = "提交拆信所得的判词（撤销首轮禁令后开战）"
 			if owner == "judge": out.challenge_signature = "要求当庭核对被告笔迹"
 		"grave":
 			if LETTER in bag: out.trace_name = "把原信投入拓印台，取走具名碑拓"
+			if game.Road.Goods.CLAPPER in bag: out.wake_name = "用铃舌敲碑，拓下亡者真名"
 	return out
 
 func act(game,action: String) -> void:
@@ -68,11 +70,16 @@ func act(game,action: String) -> void:
 			if game.road.creatures: game.road.creatures.resolve("court",false)
 			game.receive(owner,[SEAT])
 			game.events.append("被告签了字。先判官只好撤案。被告把证人席牌交给你，约好去门楼作证。")
-		"trace_name":
+		"blank_testimony":
+			bag.erase(game.Road.Goods.AFFIDAVIT)
+			court_closed = true
+			game.road.creatures.resolve("court",false)
+			game.events.append("被告按了手印。纸上慢慢浮出一句话，『这里从来没有这个人。』先判官合上卷宗，证人席也空了。")
+		"trace_name","wake_name":
 			grave_done = true
-			bag.erase(LETTER)
+			bag.erase(LETTER if action == "trace_name" else game.Road.Goods.CLAPPER)
 			game.receive(owner,[RUBBING])
-			game.events.append("碑拓上是守门人的真名。傲慢足够的人可以拿它去门楼对质。")
+			game.events.append("碑拓上是守门人的真名。傲慢足够的人可以拿它去门楼对质。" if action == "trace_name" else "铃舌在石头上敲碎了。墓里有人应声，守门人的真名便印在了碑拓上。")
 		"file_notice","trial_battle":
 			if action == "file_notice": bag.erase(NOTICE)
 			game.start_battle(false)

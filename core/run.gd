@@ -2,6 +2,7 @@ extends RefCounted
 ## One seeded run. The UI submits only actions returned by options().
 enum Stage { GATE, ALTAR, BOSS, SELECT_FIGHTER, SUCCESSION, END, TABLE, BATTLE, WAYPOINT, ROAD, CART, ORIGIN, SPOILS, PURCHASE, SHOP, VERDICT, LETTER, CREATURE, FORK, CHAPTER_CHOICE, CABINET }
 const Curses = preload("res://core/curses.gd")
+const Finale = preload("res://core/final_gate.gd")
 const ForkMap = preload("res://core/fork_map.gd")
 const RoadCreatures = preload("res://core/road_creatures.gd")
 const Letter = preload("res://core/dead_letter.gd")
@@ -57,6 +58,7 @@ const Chapters = preload("res://core/chapters.gd")
 var chapters: Chapters
 var undo_point := {}
 const REPLAY_VERSION := 13
+const STORY_VERSION := 16
 # Interim tuning for the existing death/loot prototype until a damage rule is chosen.
 const ITEM_BREAK_PERCENT := 30
 
@@ -98,7 +100,7 @@ func replay_record() -> Dictionary:
 
 func _init(run_seed: int = 1, inherited := "", story := false) -> void:
 	if story:
-		rules_version = 15
+		rules_version = STORY_VERSION
 		chapters = Chapters.new(run_seed)
 	initial_pledge = inherited
 	pledge = inherited
@@ -126,6 +128,13 @@ func meets_requirement(requirement: String) -> bool:
 
 func modern_run() -> bool:
 	return rules_version >= 10 and not origin_id.is_empty()
+
+func has_finale() -> bool:
+	return rules_version>=16 and chapters!=null and road!=null and road.finale!=""
+
+func final_gate() -> Dictionary:
+	if stage!=Stage.BOSS or not has_finale() or all_dead_before_gate(): return {}
+	return Finale.story(road.finale)
 
 func kill_targets() -> Array:
 	if chapters and road:
@@ -213,7 +222,10 @@ func resolve_verdict(action: String) -> void:
 				return
 			verdict_target = "defendant"
 			return
-		finish("一路全杀，击败并处决镜像队伍。" if mirror_verdict and action == "execute" else ("你饶过了镜中人，通关。" if mirror_verdict else "战胜守门首领，通关。"))
+		if has_finale() and not mirror_verdict:
+			finish(("你处决了%s，通关。" if action=="execute" else "你放过了%s，通关。") % road.finale)
+		else:
+			finish("一路全杀，击败并处决镜像队伍。" if mirror_verdict and action == "execute" else ("你饶过了镜中人，通关。" if mirror_verdict else "战胜守门首领，通关。"))
 		return
 	if action == "execute":
 		var stock: Array = market.stocks[place] if market.stocks.has(place) else extra_stock[place]
@@ -282,6 +294,7 @@ func can_choose(action: String) -> bool:
 	return meets_requirement(definition[action][1])
 
 func forbids(action: String) -> bool:
+	if stage==Stage.BOSS and action=="roll" and has_finale() and road.finale==Finale.PROGRAM: return true
 	if rules_version >= 12 and modern_run() and stage == Stage.ALTAR and action in ["paradise","take_glass","take_left_hand","take_future"]:
 		return action != road.rare_branch
 	if origin_id.is_empty(): return false
@@ -339,6 +352,9 @@ func options() -> Dictionary:
 				if stage == Stage.BOSS: actions["battle"] = Encounters.BOSS.battle[0]
 			actions.erase("scorn")
 			actions.merge(road.choices(self))
+			if stage==Stage.BOSS and has_finale():
+				if actions.has("fight"): actions.fight = "向%s发起牌战（败者出战人阵亡）" % road.finale
+				if actions.has("battle"): actions.battle = "整队迎战"+road.finale
 		return actions
 	if road and stage in [Stage.ROAD, Stage.CART]: return road.choices(self)
 	match stage:
@@ -430,7 +446,7 @@ func begin_chapter(region: String) -> void:
 	road.finale = Chapters.FINALS.get(region,"")
 	road.market = market
 	if rules_version >= 15:
-		road.goods = Road.Goods.new(layout_seed)
+		road.goods = Road.Goods.new(layout_seed,region if rules_version >= 16 else "")
 		road.has_cabinet = chapters.visited.size() == 1 or posmod(layout_seed,4) == 0
 		market.stocks.pawn.append(road.goods.offers[1])
 		market.stocks.dealer.append(road.goods.offers[2])
@@ -513,6 +529,15 @@ func _choose(action: String) -> bool:
 				start_battle(false)
 				battle.creature = road.npc
 			"road_leave": road.act(action,self)
+			"share_bread": Finale.share_bread(self)
+			"feed_imp":
+				var recipient := road.speaker
+				members[recipient].items.erase(Road.Goods.LUNCHBOX)
+				var contents: Array = road.creatures.lots.imp
+				receive(recipient,contents)
+				events.append("小鬼把口袋里的%s倒进你的手，抱着空饭盒听里面的咀嚼声。" % "、".join(contents))
+				contents.clear()
+				stage = Stage.ROAD
 			"toll_password":
 				road.creatures.resolve("toll",false)
 				events.append("差役核对交班暗号，抬起票杆。")
@@ -696,7 +721,7 @@ func _choose(action: String) -> bool:
 			match action:
 				"fight": request_fighter("boss")
 				"scorn": finish("胆小鬼听完第一句就跑了。你靠讥讽通关。")
-				"roll": finish("骰子停在六点。胆小鬼认输了。")
+				"roll": finish("骰子停在六点。%s认输了。" % road.finale if has_finale() else "骰子停在六点。胆小鬼认输了。")
 				"sign_pact":
 					members[leader]["fatal_pact"] = true
 					give_gift(leader, Items.DIE)
@@ -923,6 +948,7 @@ func start_table(target: String, difficulty: int, actor: String, source := -1) -
 	wager_target = target
 	var rival := {"luck": 50, "fraud": difficulty * 20, "hidden_tray": difficulty == 3}
 	table = Table.new(rng, difficulty, members[actor], rival, false, rules_version >= 15)
+	table.indexed_duplicates = rules_version >= 16
 	stage = Stage.TABLE
 
 func wager_is_fatal() -> bool:
@@ -1025,8 +1051,9 @@ func start_battle(has_hook: bool) -> void:
 	battle.enemy_skills = enemy_skills
 	battle.attack_counts = attack_counts
 	battle.mirror = modern_run() and stage == Stage.BOSS and all_dead_before_gate()
+	if battle.contact=="boss" and has_finale() and not battle.mirror: battle.finale = road.finale
 	if chapters:
-		battle.chapter_depth = chapters.visited.size()-1
+		battle.chapter_depth = maxi(0,chapters.visited.size()-1)
 	if battle.mirror and rules_version >= 11: battle.read_opener()
 	stage = Stage.BATTLE
 

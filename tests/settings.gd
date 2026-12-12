@@ -34,22 +34,63 @@ func has_text(parent: Node, fragment: String) -> bool:
 
 func _initialize() -> void: call_deferred("verify")
 
+func check_seat_costs(prefs) -> void:
+	var game = preload("res://core/run.gd").new(23,"",true)
+	game.choose("pick_origin")
+	game.choose("origin:thief")
+	game.members.sheriff = game.Characters.make("sheriff",game.rng)
+	game.Curses.bind(game,"sheriff","色欲")
+	game.road.x = game.road.STOPS.cart
+	expect(game.choose("visit:cart") and game.choose("trade"),"open the trade table")
+	game.members.sheriff.hp = 4
+	var change := "speak:sheriff"
+	expect("支付 3 生命" in game.options()[change] and "阵亡" not in game.options()[change],"a paid switch shows its blood cost")
+	game.members.sheriff.hp = 3
+	expect("阵亡" in game.options()[change],"lethal switch is identified before clicking")
+	game.road.patience.cart = 1
+	expect("收桌" in game.options()[change] and "生命" not in game.options()[change],"last patience closes without charging blood")
+	expect(game.choose(change) and game.members.sheriff.hp == 3,"no blood payment at a closed table")
+	game.stage = game.Stage.BOSS
+	game.road.npc = "boss"
+	game.road.tab = "meet"
+	game.road.patience.boss = 5
+	game.members.sheriff.fatal_pact = true
+	var menu = preload("res://encounter_actions.gd").new()
+	root.add_child(menu)
+	menu.build(game,prefs,game.options(),null,func(_key,caption): return caption)
+	var buttons := {}
+	for b in menu.find_children("*","Button",true,false):
+		if b.has_meta("encounter_action"): buttons[b.get_meta("encounter_action")] = b
+	expect(buttons.wagers.tooltip_text.is_empty() and not buttons.fight.is_visible_in_tree(),"boss stakes hidden before entering")
+	buttons.wagers.button_pressed = true
+	expect(buttons.fight.tooltip_text.is_empty() and not buttons.fight.is_visible_in_tree(),"no stakes before assigning a player")
+	buttons["seat:thief"].pressed.emit()
+	expect("阵亡" in buttons.fight.tooltip_text and "罚金" in buttons.wager_3.tooltip_text,"duel and seal distinguish their defeat costs")
+	buttons["seat:sheriff"].pressed.emit()
+	expect("旅程结束" in buttons.fight.tooltip_text and "旅程结束" in buttons.wager_3.tooltip_text,"changing to a pact holder refreshes both warnings")
+	menu.free()
+
 func verify() -> void:
 	var p = root.get_node("Preferences")
 	var old_path: String = p.path
 	var temp: String = OS.get_environment("TEMP")
 	p.path = (temp if not temp.is_empty() else "user://").path_join("devils-menu-%d.cfg" % OS.get_process_id())
 	p.load_preferences()
+	expect(p.fullscreen,"new profiles start fullscreen")
 	change_scene_to_file("res://Start.tscn")
 	await scene_changed
 	var home = current_scene
 	expect(home.get_node("Menu").get_child_count() == 5,"title, start, tutorial, settings and exit")
 	home.get_node("Menu/Settings").pressed.emit()
+	await create_timer(0.45).timeout
 	var overlays = home.panels
 	var s = overlays.settings
 	expect(paused and s.page == 0 and has_text(s,"Tab"),"controls show live bindings")
 	s.select_page(1)
 	s.capture("inventory",0)
+	for code in [KEY_W,KEY_S,KEY_Q,KEY_R]:
+		tap(code)
+		expect(s.capturing == "inventory" and p.keys.inventory[0] == KEY_TAB and "Q / R" in s.hint.text and not p.rebind("walk_left",0,code),"fixed exploration keys cannot shadow bindings")
 	tap(KEY_M)
 	expect(s.capturing == "inventory" and p.keys.inventory[0] == KEY_TAB,"reject conflicting binding")
 	tap(KEY_ESCAPE)
@@ -63,6 +104,7 @@ func verify() -> void:
 	tap(KEY_L)
 	s.select_page(2)
 	var switches = s.body.find_children("*","CheckButton",true,false)
+	switches[0].button_pressed = false
 	switches[1].button_pressed = false
 	var rates: OptionButton = s.body.find_children("*","OptionButton",true,false)[0]
 	rates.item_selected.emit(p.RATES.find(30))
@@ -79,8 +121,10 @@ func verify() -> void:
 	expect(not paused and overlays.page.is_empty(),"settings returns to title")
 	p.keys.inventory = [KEY_Z]
 	p.fps = 120
+	p.fullscreen = true
 	p.language = "zh"
 	p.load_preferences()
+	expect(not p.fullscreen,"saved windowed mode survives restart")
 	expect(p.keys.inventory[0] == KEY_I and p.language == "en" and p.fps == 30 and p.volumes.SFX == 42,"settings reload from disk")
 	home.get_node("Menu/StartGame").pressed.emit()
 	await scene_changed
@@ -134,6 +178,7 @@ func verify() -> void:
 			row_titles.append(b.text)
 	expect(row_titles == ["战斗","交易","交流","赌博","逃走"],"short Chinese labels and exit last")
 	expect(ui.game.road.patience == patience_before,"language switch costs no patience")
+	check_seat_costs(p)
 	p.set_language("en")
 	click_text(ui.box,"Wager")
 	await process_frame
@@ -159,6 +204,14 @@ func verify() -> void:
 	expect(overlays.page == "inventory","default key restored in live game")
 	tap(KEY_TAB)
 	var bad := ConfigFile.new()
+	var old_keys: Dictionary = p.DEFAULT_KEYS.duplicate(true)
+	old_keys.walk_left[0] = KEY_Q
+	old_keys.interact[0] = KEY_A
+	old_keys.inventory[0] = KEY_I
+	bad.set_value("input","bindings",old_keys)
+	bad.save(p.path)
+	p.load_preferences()
+	expect(p.keys.walk_left[0] == KEY_E and p.keys.interact[0] == KEY_A and p.keys.inventory[0] == KEY_I,"legacy camera conflicts preserve unrelated rebindings")
 	bad.set_value("input","bindings",{"inventory":[KEY_M]})
 	bad.set_value("video","fps",-9)
 	bad.set_value("audio","Master",1500)

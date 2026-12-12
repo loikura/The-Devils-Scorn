@@ -12,16 +12,20 @@ static func poly(c: Control, at: Vector2, points: Array, color: Color, scale_: f
 	var pts := PackedVector2Array()
 	for p: Vector2 in points: pts.append(at+p*scale_)
 	c.draw_colored_polygon(pts,color)
+	pts.append(pts[0])
+	c.draw_polyline(pts,color,0.8,true)
 
 static func skyline(c: Control, heading: float, chapter: String) -> void:
-	var w := c.size.x
-	var h := c.size.y
+	var scale_ := clampf(minf(c.size.y/280.0,c.size.x/720.0),1.0,3.0)
+	c.draw_set_transform(Vector2.ZERO,0,Vector2.ONE*scale_)
+	var w := c.size.x/scale_
+	var h := c.size.y/scale_
 	var court := chapter == "昨日法庭"
 	var grave := chapter == "预葬墓园"
 	c.draw_rect(Rect2(Vector2.ZERO,c.size),SKY)
 	var moon := Vector2(w*.76+cos(heading)*35,h*.22)
-	c.draw_circle(moon,31.,Color("#a99a8c"))
-	c.draw_circle(moon-Vector2(10,10),30.,SKY)
+	c.draw_circle(moon,31.,Color("#a99a8c"),true,-1.0,true)
+	c.draw_circle(moon-Vector2(10,10),30.,SKY,true,-1.0,true)
 	for i in range(-1,ceili(w/58.)+2):
 		var x := i*58.+sin(heading)*35.
 		var top := h*.46-18.*sin(i*1.83)
@@ -48,6 +52,8 @@ static func skyline(c: Control, heading: float, chapter: String) -> void:
 		var limb := PackedVector2Array([Vector2(x,h*.76),Vector2(x+d*7,h*.4),Vector2(x+d*2,h*.23),Vector2(x+d*42,h*.15),Vector2(x+d*74,h*.04)])
 		c.draw_polyline(limb,INK,6,true)
 		c.draw_polyline(PackedVector2Array([limb[2],limb[2]+Vector2(d*26,-25),limb[2]+Vector2(d*29,-50)]),INK,3,true)
+
+	c.draw_set_transform(Vector2.ZERO)
 
 static func traveler(c: Control, foot: Vector2, tint: Color, scale_: float, stride_: float = 0.) -> void:
 	var bob := sin(stride_)*1.5

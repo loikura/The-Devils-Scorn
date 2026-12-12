@@ -19,12 +19,14 @@ try {
     Copy-Item -LiteralPath $engine -Destination (Join-Path $stage 'Story.exe')
     $launcher = "@echo off`r`nstart `"`" `"%~dp0Story.exe`" --main-pack `"%~dp0Story.pck`"`r`n"
     [IO.File]::WriteAllText((Join-Path $stage 'Play.cmd'), $launcher, [Text.Encoding]::ASCII)
+    $seedLauncher = $launcher.Replace('Story.pck"', 'Story.pck" -- --journey-seed=4064')
+    [IO.File]::WriteAllText((Join-Path $stage 'Play-4064.cmd'), $seedLauncher, [Text.Encoding]::ASCII)
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     [IO.Compression.ZipFile]::CreateFromDirectory($stage, $target, [IO.Compression.CompressionLevel]::Optimal, $false)
     Get-Item -LiteralPath $target
 } finally {
     # Only remove the files created above, and only from our fresh temporary directory.
-    foreach ($name in @('Story.exe','Story.pck','Godot-Licenses.txt','Play.cmd')) {
+    foreach ($name in @('Story.exe','Story.pck','Godot-Licenses.txt','Play.cmd','Play-4064.cmd')) {
         $path = Join-Path $stage $name
         if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path }
     }

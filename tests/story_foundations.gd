@@ -101,7 +101,7 @@ func ui_checks() -> void:
 	var ui = current_scene
 	ui.game = start(23)
 	ui.draw_screen()
-	var map = ui.box.find_children("*","Control",true,false).filter(func(n): return n.get_script()==ui.RoadView)[0]
+	var map = ui.world.find_children("*","Control",true,false).filter(func(n): return n.get_script()==ui.RoadView)[0]
 	var location := Vector2(410,28)
 	for i in 8:
 		map.orbit(PI/4.)

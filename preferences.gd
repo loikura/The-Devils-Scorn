@@ -8,15 +8,20 @@ const DEFAULT_KEYS := {
 }
 const RATES := [0, 30, 60, 120, 144]
 const VOLUMES := ["Master", "Music", "SFX"]
+# Fixed road controls in road_view.gd are read independently of InputMap.
+const ROAD_KEYS := [KEY_W,KEY_S,KEY_Q,KEY_R]
 const English = preload("res://interface_english.gd")
 var path := "user://settings.cfg"
 var keys := DEFAULT_KEYS.duplicate(true)
 var language := "zh"
-var fullscreen := false
+var fullscreen := true
 var vsync := true
 var fps := 60
 var volumes := {"Master":80, "Music":80, "SFX":80}
+const Foley = preload("res://night_foley.gd")
 var player: AudioStreamPlayer
+var album := preload("res://title_album.gd").new()
+var ink := preload("res://title_mark.gd").new()
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -26,9 +31,21 @@ func _ready() -> void:
 			AudioServer.set_bus_name(AudioServer.bus_count - 1, bus)
 	load_preferences()
 	player = AudioStreamPlayer.new()
-	player.stream = preview_tone()
+	player.stream = Foley.sound("seal")
 	player.bus = "SFX"
 	add_child(player)
+	add_child(album)
+	var layer := CanvasLayer.new()
+	layer.layer = 18
+	add_child(layer)
+	layer.add_child(ink)
+	get_tree().node_added.connect(register_button)
+
+func register_button(node: Node) -> void:
+	if node is BaseButton and not node.has_node("InkMark"):
+		var callback := ink.strike.bind(node)
+		if not node.button_down.is_connected(callback):
+			node.button_down.connect(callback)
 
 func t(zh: String, en: String) -> String:
 	return en if language == "en" else zh
@@ -41,7 +58,7 @@ func load_preferences() -> void:
 	if FileAccess.file_exists(path) and file.load(path) != OK:
 		push_warning("Could not read settings")
 	language = "en" if file.get_value("general","language","zh") == "en" else "zh"
-	fullscreen = file.get_value("video","fullscreen",false) == true
+	fullscreen = file.get_value("video","fullscreen",true) == true
 	vsync = file.get_value("video","vsync",true) == true
 	var rate = file.get_value("video","fps",60)
 	fps = int(rate) if rate in RATES else 60
@@ -50,8 +67,9 @@ func load_preferences() -> void:
 		volumes[bus] = clampi(value,0,100) if typeof(value) == TYPE_INT else 80
 	var saved = file.get_value("input","bindings",{})
 	keys = DEFAULT_KEYS.duplicate(true)
-	if saved is Dictionary and valid_bindings(saved):
-		for action in DEFAULT_KEYS: keys[action] = saved[action].duplicate()
+	if saved is Dictionary:
+		var restored := restore_road_keys(saved)
+		if valid_bindings(restored): keys = restored
 	apply_keys()
 	apply_video()
 	for bus in VOLUMES: apply_volume(bus)
@@ -67,6 +85,28 @@ func save_preferences() -> Error:
 	for bus in VOLUMES: file.set_value("audio",bus,volumes[bus])
 	return file.save(path)
 
+func restore_road_keys(saved: Dictionary) -> Dictionary:
+	# Keep other bindings from profiles that predate the fixed camera keys.
+	# If the original default was reassigned, follow it to the free key.
+	var restored := {}
+	var reassigned := {}
+	for action in DEFAULT_KEYS:
+		var slots = saved.get(action)
+		if not slots is Array or slots.size() != DEFAULT_KEYS[action].size(): return {}
+		restored[action] = slots.duplicate()
+		for i in slots.size():
+			if typeof(slots[i]) != TYPE_INT: return {}
+			reassigned[slots[i]] = DEFAULT_KEYS[action][i]
+	for action in restored:
+		for i in restored[action].size():
+			if restored[action][i] not in ROAD_KEYS: continue
+			var code: int = DEFAULT_KEYS[action][i]
+			for step in reassigned.size():
+				if not reassigned.has(code): break
+				code = reassigned[code]
+			restored[action][i] = code
+	return restored
+
 func valid_bindings(candidate: Dictionary) -> bool:
 	var seen := {}
 	for action in DEFAULT_KEYS:
@@ -79,6 +119,7 @@ func valid_bindings(candidate: Dictionary) -> bool:
 	return true
 
 func restricted(code: int, action: String) -> bool:
+	if code in ROAD_KEYS: return true
 	return code in [KEY_SHIFT,KEY_CTRL,KEY_ALT,KEY_META,KEY_ENTER,KEY_KP_ENTER,KEY_SPACE,KEY_CAPSLOCK,KEY_NUMLOCK,KEY_SCROLLLOCK] or (code == KEY_ESCAPE and action != "menu")
 
 func rebind(action: String, slot: int, code: int) -> bool:
@@ -129,8 +170,12 @@ func apply_volume(bus: String) -> void:
 	AudioServer.set_bus_mute(i, volumes[bus] == 0)
 	AudioServer.set_bus_volume_db(i, linear_to_db(maxf(0.001,volumes[bus] / 100.0)))
 
-func preview(bus := "SFX") -> void:
+func play_action(action: String) -> void:
+	preview("SFX",Foley.cue(action))
+
+func preview(bus := "SFX",key := "bell") -> void:
 	if DisplayServer.get_name() == "headless": return
+	player.stream = Foley.sound(key)
 	player.bus = bus
 	player.play()
 
@@ -138,15 +183,3 @@ func _exit_tree() -> void:
 	if is_instance_valid(player):
 		player.stop()
 		player.stream = null
-
-func preview_tone() -> AudioStreamWAV:
-	var clip := AudioStreamWAV.new()
-	clip.format = AudioStreamWAV.FORMAT_16_BITS
-	clip.mix_rate = 22050
-	var data := PackedByteArray()
-	data.resize(4410)
-	for i in 2205:
-		var envelope := minf(i / 90.0,1.0) * pow(1.0 - i / 2205.0,2)
-		data.encode_s16(i * 2, roundi(9500 * envelope * sin(TAU * 540 * i / clip.mix_rate)))
-	clip.data = data
-	return clip

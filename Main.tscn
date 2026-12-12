@@ -1,13 +1,68 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene load_steps=4 format=3]
 
 [ext_resource type="Script" path="res://main.gd" id="1"]
 
-[node name="Trial" type="MarginContainer"]
+[ext_resource type="Script" path="res://night_dock.gd" id="2"]
+
+[sub_resource type="StyleBoxFlat" id="DockStyle"]
+bg_color = Color(0.084, 0.075, 0.106, 1)
+border_width_top = 2
+border_color = Color(0.65, 0.46, 0.30, 1)
+content_margin_left = 18.0
+content_margin_right = 18.0
+content_margin_top = 9.0
+content_margin_bottom = 6.0
+
+[node name="Trial" type="Control"]
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
-theme_override_constants/margin_left = 36
-theme_override_constants/margin_right = 36
-theme_override_constants/margin_top = 24
-theme_override_constants/margin_bottom = 24
 script = ExtResource("1")
+
+[node name="World" type="Control" parent="."]
+anchor_right = 1.0
+anchor_bottom = 0.75
+clip_contents = true
+
+[node name="Dock" type="PanelContainer" parent="."]
+script = ExtResource("2")
+anchor_top = 0.75
+anchor_right = 1.0
+anchor_bottom = 1.0
+theme_override_styles/panel = SubResource("DockStyle")
+
+[node name="Stack" type="VBoxContainer" parent="Dock"]
+theme_override_constants/separation = 4
+
+[node name="Heading" type="HBoxContainer" parent="Dock/Stack"]
+
+[node name="Title" type="Label" parent="Dock/Stack/Heading"]
+size_flags_horizontal = 3
+text_overrun_behavior = 3
+theme_override_font_sizes/font_size = 21
+theme_override_colors/font_color = Color(0.92, 0.83, 0.7, 1)
+
+[node name="Toolbar" type="HBoxContainer" parent="Dock/Stack/Heading"]
+
+[node name="Body" type="HBoxContainer" parent="Dock/Stack"]
+size_flags_vertical = 3
+theme_override_constants/separation = 18
+
+[node name="Actions" type="ScrollContainer" parent="Dock/Stack/Body"]
+size_flags_horizontal = 3
+size_flags_stretch_ratio = 2.15
+horizontal_scroll_mode = 0
+follow_focus = true
+
+[node name="Choices" type="VBoxContainer" parent="Dock/Stack/Body/Actions"]
+size_flags_horizontal = 3
+theme_override_constants/separation = 5
+
+[node name="Notes" type="ScrollContainer" parent="Dock/Stack/Body"]
+size_flags_horizontal = 3
+horizontal_scroll_mode = 0
+follow_focus = true
+
+[node name="Details" type="VBoxContainer" parent="Dock/Stack/Body/Notes"]
+size_flags_horizontal = 3
+theme_override_constants/separation = 4

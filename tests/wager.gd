@@ -17,6 +17,19 @@ func neutral_draft(t: Table) -> void:
 	t.choose("cards")
 
 func verify() -> String:
+	var copies := table_for(2)
+	copies.hands[0] = [12,45,12,7]
+	neutral_draft(copies)
+	if copies.can_choose("play_12_2"): return "legacy does not allow indexed duplicates"
+	copies.indexed_duplicates = true
+	if copies.options().keys().slice(0,4) != ["play_12","play_45","play_12_2","play_7"]: return "one action per copy in hand order"
+	for bad in ["play_12_1","play_12_0","play_12_02","play_12_-1","play_12_2_3","play_45_1","play_12_12"]:
+		if copies.can_choose(bad): return "out-of-bounds or noncanonical slot"
+	copies.forced_prefix[0]=1
+	if copies.can_choose("play_12_2") or copies.options().has("play_12_2"): return "golden left hand cannot spend a later copy"
+	copies.forced_prefix[0]=0
+	if not copies.choose("play_12_2") or not copies.choose("skip") or copies.hands[0] != [12,45,7]:
+		return "remove the duplicate the player actually chose"
 	# The same two printed ranks must settle by suit, whichever seat has the higher suit.
 	var kings := ["♣K", "♦K", "♥K", "♠K"]
 	for lower in range(3):

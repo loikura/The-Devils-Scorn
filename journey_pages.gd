@@ -1,200 +1,472 @@
 extends VBoxContainer
+## Inventory and road drawers never change the run until a real action is submitted.
 signal changed
+signal destination_picked(stop: String)
 signal item_used(action: String, owner: String)
+
+const Gallery = preload("res://gallery.gd")
+const Actions = preload("res://encounter_actions.gd")
+const GOLD := Color("#e9c38a")
+const BONE := Color("#e4d8c8")
+const LICHEN := Color("#9fcac1")
+const ASH := Color("#ac9fa1")
+const FADE := Color("#59464b")
+const CATEGORIES := ["战斗用品","赌局道具","装备","旅途道具","情报与凭证"]
+const CATEGORY_NAMES := ["Supplies","Wager items","Equipment","Travel items","Evidence"]
+
 var game
+var shared_scroll := false
 var section := ""
 var prefs
 var owner_id := ""
-var details: VBoxContainer
+var details: HBoxContainer
+var profile: VBoxContainer
+var selected_tab := 0
+var profile_tabs: Array[Button] = []
+
+class Bust extends Control:
+	var sprite: Texture2D
+
+	func _draw() -> void:
+		if not sprite: return
+		var source := sprite.get_size()
+		var width := minf(source.x,source.y*.78)
+		var height := minf(source.y,width*size.y/size.x)
+		var crop := Rect2((source.x-width)*.62,0,width,height)
+		draw_texture_rect_region(sprite,Rect2(Vector2.ZERO,size),crop)
+		draw_line(Vector2(0,size.y-1),Vector2(size.x,size.y-1),Color("#947354"),1.0)
+
+class CategorySeal extends Control:
+	var category: String
+
+	func _draw() -> void:
+		var center := size*.5
+		draw_set_transform(center)
+		var perimeter := PackedVector2Array([Vector2(0,-13),Vector2(12,0),Vector2(0,13),Vector2(-12,0),Vector2(0,-13)])
+		draw_colored_polygon(perimeter,Color("#392b36"))
+		draw_polyline(perimeter,Color("#997653"),1.2,true)
+		match category:
+			"战斗用品":
+				draw_line(Vector2(-5,0),Vector2(5,0),GOLD,2.5,true)
+				draw_line(Vector2(0,-5),Vector2(0,5),GOLD,2.5,true)
+			"赌局道具":
+				draw_rect(Rect2(-4,-5,8,10),GOLD,false,1.)
+				draw_circle(Vector2.ZERO,1.5,GOLD)
+			"装备":
+				draw_arc(Vector2(0,1),4.,0,TAU,16,GOLD,1.4,true)
+				draw_circle(Vector2(0,-4),2.2,GOLD)
+			"情报与凭证":
+				draw_rect(Rect2(-6,-3,12,7),GOLD,false,1.)
+				draw_polyline(PackedVector2Array([Vector2(-5,-3),Vector2(0,1),Vector2(5,-3)]),GOLD,1.,true)
+			_:
+				draw_colored_polygon(PackedVector2Array([Vector2(-3,-3),Vector2(6,-6),Vector2(3,3),Vector2(-6,6)]),GOLD)
+				draw_circle(Vector2.ZERO,1.4,FADE)
 
 class RouteStrip extends Control:
-	var road
+	var stamps := []
+	var here := 0.0
+	var reach := 0.0
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_RESIZED: queue_redraw()
+
 	func _draw() -> void:
-		if not road: return
-		var length := maxf(1, size.x - 30)
-		var end: float = road.STOPS.boss + 35
-		var y := size.y * 0.55
-		draw_line(Vector2(15,y),Vector2(size.x-15,y),Color("#626066"),3)
-		draw_line(Vector2(15,y),Vector2(15+length*road.limit()/end,y),Color("#9f9a89"),3)
-		for stop in road.STOPS:
-			if not road.visible_on_map(stop): continue
-			var x: float = 15 + length * road.STOPS[stop] / end
-			draw_circle(Vector2(x,y),5,Color("#d2baa1") if road.STOPS[stop] <= road.limit() else Color("#64646a"))
-		var x: float = 15 + length * road.x/end
-		draw_colored_polygon(PackedVector2Array([Vector2(x,y-7),Vector2(x-6,y-18),Vector2(x+6,y-18)]),Color("#e7bb6d"))
+		if stamps.is_empty(): return
+		# Keep the printed stops evenly spaced. Interpolate the party between its two neighbours.
+		var pitch := size.x / float(stamps.size())
+		var y := roundf(size.y*.5)
+		var unlocked_x := clampf((reach+.5)*pitch,0.,size.x)
+		draw_line(Vector2(0,y),Vector2(size.x,y),FADE,2.)
+		draw_line(Vector2(0,y),Vector2(unlocked_x,y),GOLD,1.5,true)
+		for i in stamps.size():
+			var entry: Dictionary = stamps[i]
+			var x := roundf((i+.5)*pitch)
+			var above := i%2 == 0
+			var tone: Color = entry.tone
+			var spot := Vector2(x,y)
+			draw_line(spot,spot+Vector2(0,-10 if above else 10),tone,1.0,true)
+			var r := 4.5 if entry.current else 3.5
+			var mark := PackedVector2Array([spot+Vector2(0,-r),spot+Vector2(r,0),spot+Vector2(0,r),spot+Vector2(-r,0)])
+			draw_colored_polygon(mark,tone)
+			var label: VBoxContainer = entry.label
+			var width := minf(pitch if i==0 or i==stamps.size()-1 else pitch*1.94,208)
+			label.size = Vector2(width,label.get_combined_minimum_size().y)
+			label.position = Vector2(roundf(clampf(x-width*.5,0,size.x-width)),y-label.size.y-8 if above else y+8)
+		var cursor := Vector2(clampf((here+.5)*pitch,8,size.x-8),y)
+		draw_circle(cursor,7,Color("#261d29"),true,-1,true)
+		draw_circle(cursor,6,GOLD,false,1.4,true)
+		draw_circle(cursor,3.6,Color("#da6251"),true,-1,true)
 
 func _ready() -> void:
 	prefs = get_node("/root/Preferences")
-	var scroll := ScrollContainer.new()
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	add_child(scroll)
-	var list := VBoxContainer.new()
-	list.add_theme_constant_override("separation",12)
-	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.add_child(list)
+	add_theme_constant_override("separation",2)
 	if section == "map":
-		show_map(list)
+		show_map()
 		return
-	line(list,prefs.t("队伍金币　%d","Party gold    %d") % game.coins)
-	var tabs := HFlowContainer.new()
-	list.add_child(tabs)
-	details = VBoxContainer.new()
-	details.add_theme_constant_override("separation",8)
-	list.add_child(details)
-	owner_id = game.road.speaker if game.road and game.members.has(game.road.speaker) else game.leader
-	if game.table: owner_id = game.wager_actor
-	for id in game.members:
-		var b := Button.new()
-		b.text = prefs.word(game.members[id].name)
-		b.pressed.connect(show_owner.bind(id))
-		tabs.add_child(b)
-	if game.members.has(owner_id): show_owner(owner_id)
-	elif not game.members.is_empty(): show_owner(game.members.keys()[0])
-	else: line(details,prefs.t("队伍已无人幸存。","No surviving members."))
+	if game.members.is_empty():
+		line(self,prefs.t("队伍已无人幸存。","No surviving members."))
+		return
+	details = HBoxContainer.new()
+	details.add_theme_constant_override("separation",15)
+	details.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	details.custom_minimum_size.y = 100
+	add_child(details)
+	var first: String = game.road.speaker if game.road and game.members.has(game.road.speaker) else game.leader
+	if game.table: first = game.wager_actor
+	show_owner(first if game.members.has(first) else game.members.keys()[0])
 
-func line(parent: Control, caption: String) -> Label:
-	var l := Label.new()
-	l.text = caption
-	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	parent.add_child(l)
-	return l
+func line(parent: Control, caption: String, tone := BONE, pixels := 15) -> Label:
+	var label := Label.new()
+	label.text = caption
+	label.add_theme_color_override("font_color",tone)
+	label.add_theme_font_size_override("font_size",pixels)
+	label.add_theme_constant_override("line_spacing",0)
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	parent.add_child(label)
+	return label
+
+func compact(parent: Control, caption: String, tone := BONE, pixels := 15) -> Label:
+	var label := line(parent,caption,tone,pixels)
+	label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	label.tooltip_text = caption
+	label.mouse_filter = Control.MOUSE_FILTER_PASS
+	return label
+
+func column(parent: Control, ratio := 1.) -> VBoxContainer:
+	var stack := VBoxContainer.new()
+	stack.add_theme_constant_override("separation",2)
+	stack.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	stack.size_flags_stretch_ratio = ratio
+	parent.add_child(stack)
+	return stack
+
+func reader(parent: Control) -> ScrollContainer:
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.follow_focus = true
+	parent.add_child(scroll)
+	return scroll
+
+func clear(parent: Control) -> void:
+	for child in parent.get_children():
+		parent.remove_child(child)
+		child.queue_free()
 
 func show_owner(id: String) -> void:
 	owner_id = id
-	for child in details.get_children():
-		details.remove_child(child)
-		child.queue_free()
+	profile_tabs.clear()
+	clear(details)
 	var person: Dictionary = game.members[id]
-	line(details,prefs.t("%s的行囊","%s’s inventory") % prefs.word(person.name)).add_theme_font_size_override("font_size",22)
-	var live_hp: int = game.battle.units[id].hp if game.battle and game.battle.units.has(id) else person.hp
-	line(details,prefs.t("生命 %d/%d　傲慢 %d　怯懦 %d　幸运 %d","HP %d/%d    Pride %d    Fear %d    Luck %d") % [live_hp,person.max_hp,person.pride,person.fear,person.luck])
-	line(details,prefs.t("偷窃 %d　诈骗 %d　色欲 %d","Theft %d    Fraud %d    Lust %d") % [person.get("theft",0),person.get("fraud",0),person.get("lust",0)])
-	if game.chapters: line(details,"单体普攻闪避 %.1f%%" % (person.fear * 0.1))
-	if "sign" in person.skills: line(details,prefs.t("已学会手语","Skill: sign language"))
-	if id == "patient": line(details,prefs.t("独行，无法学习手语","Solitary; cannot learn signing"))
+	var photo := Bust.new()
+	photo.sprite = preload("res://ink_actor.gd").portrait(id)
+	photo.custom_minimum_size = Vector2(108,100)
+	photo.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	details.add_child(photo)
+	var stats := column(details,.55)
+	stats.custom_minimum_size.x = 168
+	if game.members.size()>1:
+		var picker := OptionButton.new()
+		picker.fit_to_longest_item = false
+		for member in game.members:
+			picker.add_item(prefs.word(game.members[member].name))
+		picker.select(game.members.keys().find(id))
+		picker.item_selected.connect(func(index: int): show_owner(game.members.keys()[index]))
+		stats.add_child(picker)
+	else:
+		compact(stats,prefs.t("%s的行囊","%s’s inventory") % prefs.word(person.name),GOLD,19)
+	var hp: int = game.battle.units[id].hp if game.battle and game.battle.units.has(id) else person.hp
+	compact(stats,prefs.t("生命 %d / %d","HP %d / %d") % [hp,person.max_hp])
+	var meter := ProgressBar.new()
+	meter.custom_minimum_size.y = 5
+	meter.show_percentage = false
+	meter.max_value = person.max_hp
+	meter.value = hp
+	for part in ["background","fill"]:
+		var style := StyleBoxFlat.new()
+		style.bg_color = FADE if part == "background" else Color("#b04545")
+		meter.add_theme_stylebox_override(part,style)
+	stats.add_child(meter)
+	compact(stats,prefs.t("队伍金币　%d","Party gold    %d") % game.coins,GOLD)
+	details.add_child(VSeparator.new())
+	var sheet := column(details,1.06)
+	var tabs := HBoxContainer.new()
+	sheet.add_child(tabs)
+	for caption in [prefs.t("属性","Stats"),prefs.t("装备","Gear"),prefs.t("状态","Effects")]:
+		var tab := Button.new()
+		tab.text = caption
+		tab.toggle_mode = true
+		tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tab.add_theme_font_size_override("font_size",15)
+		tab.pressed.connect(show_profile.bind(profile_tabs.size()))
+		tabs.add_child(tab)
+		profile_tabs.append(tab)
+	profile = column(reader(sheet))
+	show_profile(selected_tab)
+	details.add_child(VSeparator.new())
+	show_items(column(details,1.55),person)
+
+func show_profile(index: int) -> void:
+	selected_tab = index
+	for i in profile_tabs.size():
+		profile_tabs[i].set_pressed_no_signal(i==index)
+		profile_tabs[i].add_theme_color_override("font_pressed_color",GOLD)
+	clear(profile)
+	profile.get_parent().scroll_vertical = 0
+	var person: Dictionary = game.members[owner_id]
+	if index == 1:
+		equipment(person)
+	elif index == 2:
+		effects(person)
+	else:
+		var dodge: String = prefs.t("　闪避 %.1f%%","   Dodge %.1f%%") % (person.fear*.1) if game.chapters else ""
+		var summary := line(profile,prefs.t("傲慢 %d　怯懦 %d　幸运 %d","Pride %d   Fear %d   Luck %d") % [person.pride,person.fear,person.luck]+dodge)
+		if game.chapters:
+			summary.mouse_filter = Control.MOUSE_FILTER_PASS
+			summary.tooltip_text = prefs.t("闪避只适用于单体普攻。","Dodge applies to single-target basic attacks.")
+		line(profile,prefs.t("偷窃 %d　诈骗 %d　色欲 %d","Theft %d    Fraud %d    Lust %d") % [person.get("theft",0),person.get("fraud",0),person.get("lust",0)])
+		if person.has("common"):
+			var exclusive := " / ".join(game.Battle.Skills.EXCLUSIVE[owner_id].map(prefs.word))
+			var common: String = prefs.word(person.common)
+			var skills := line(profile,exclusive+"　·　"+common,LICHEN,14)
+			skills.mouse_filter = Control.MOUSE_FILTER_PASS
+			skills.tooltip_text = prefs.t("专属　%s\n通用　%s","Class skills   %s\nCommon skill   %s") % [exclusive,common]
+		if "sign" in person.skills: line(profile,prefs.t("已学会手语","Skill: sign language"))
+		if owner_id=="patient": line(profile,prefs.t("独行，无法学习手语","Solitary, unable to learn signing"))
+
+func equipment(person: Dictionary) -> void:
+	if not person.has("gear"):
+		line(profile,prefs.t("无","None"))
+		return
+	var gear: Dictionary = person.gear
+	var attack: String = prefs.word(gear.weapon) if gear.weapon else prefs.t("徒手","Unarmed")
 	if person.has("common"):
-		line(details,"固有攻击　%s　·　专属　%s　·　通用　%s" % [prefs.word(person.gear.weapon)," / ".join(game.Battle.Skills.EXCLUSIVE[id]),person.common])
-		line(details,"技能道具　%s　·　配饰　%s / %s" % [person.gear.skill_item if person.gear.skill_item else "空",person.gear.accessory if person.gear.accessory else "空",person.gear.accessory2 if person.gear.accessory2 else "空"])
-		if game.killed.size() > game.BLOOD_THRESHOLD: line(details,"嗜血成性　·　主动杀害 %d" % game.killed.size())
-	if person.has("gear"):
-		if not person.has("common"): line(details,prefs.t("武器：%s　配饰：%s","Weapon: %s    Accessory: %s") % [prefs.word(person.gear.weapon) if person.gear.weapon else prefs.t("徒手","Unarmed"),prefs.word(person.gear.accessory) if person.gear.accessory else prefs.t("无","None")])
-		if game.can_equip():
-			for action in game.Characters.equipment_actions(game.members,id):
-				var parts: PackedStringArray = action.split(":")
-				var button := Button.new()
-				if parts[0] == "revise": button.text = "消耗错印勘误章，改学 "+parts[2]
-				elif parts[0] == "remove": button.text = prefs.t("卸下 ","Remove ") + prefs.word(person.gear[parts[2]])
-				else:
-					button.text = prefs.t("装备 ","Equip ") + prefs.word(parts[3])
-					if parts[2] != id: button.text += " · " + prefs.word(game.members[parts[2]].name)
-				button.pressed.connect(change_gear.bind(action))
-				details.add_child(button)
-		else: line(details,prefs.t("当前阶段可查看装备。战前整队或回到驿道可更换。","Inspect equipment now; change it on the road or before battle."))
-	var effects: Array = person.get("curses",[])
-	line(details,prefs.t("生效中的状态","Active effects"))
-	for curse in effects:
-		line(details,"◆ %s　%s" % [curse,game.Curses.DESCRIPTIONS[curse]])
-		if curse == "暴食": line(details,"距下次进食还剩 %d 个新地点。" % person.meal_due)
-	for clause in person.get("burdens",[]): line(details,str(clause))
-	if person.get("fatal_pact",false) and "致命赌约" not in person.get("burdens",[]): line(details,"致命赌约")
-	if person.get("envy_pact",false) and "嫉妒" not in effects: line(details,"嫉妒 · 免受队友伤害")
-	if effects.is_empty() and person.get("burdens",[]).is_empty() and not person.get("fatal_pact",false) and not person.get("envy_pact",false): line(details,prefs.t("无","None"))
-	if game.battle and game.battle.units.has(id):
-		var u: Dictionary = game.battle.units[id]
-		line(details,prefs.t("护盾 %d　毒素 %d","Guard %d    Poison %d") % [u.guard,u.toxin])
-		for flag in ["disarmed","framed"]:
-			if u.get(flag,false): line(details,prefs.t("缴械","Disarmed") if flag == "disarmed" else prefs.t("栽赃","Framed"))
-		if game.battle.wanted == id: line(details,prefs.t("通缉","Wanted"))
-	if person.has("common"):
-		for item in [person.gear.accessory,person.gear.accessory2]:
-			if item != "": line(details,"%s　%s%s"%[item,game.Characters.ACCESSORIES[game.Characters.base_item(item)],"；防御多 1 盾" if item.begins_with("精制·") else ""])
-	elif person.has("gear"):
+		var empty: String = prefs.t("空","Empty")
+		line(profile,prefs.t("固有攻击　%s　·　技能道具　%s","Attack   %s   ·   Skill item   %s") % [attack,prefs.word(gear.skill_item) if gear.skill_item else empty],GOLD)
+		line(profile,prefs.t("配饰　%s / %s","Accessories   %s / %s") % [prefs.word(gear.accessory) if gear.accessory else empty,prefs.word(gear.accessory2) if gear.accessory2 else empty])
+	else:
 		var weapon_id: String = game.Characters.weapon(person)
-		var weapon_power: int = game.Battle.WEAPONS[weapon_id][-1] + int(person.gear.accessory == "磨刀石")
-		line(details,prefs.t("武器基础威力 %d　配饰效果：%s","Weapon power %d    Accessory effect: %s") % [weapon_power,game.Characters.ACCESSORIES.get(person.gear.accessory,"—")])
-	if game.battle and game.battle.turn == id and game.battle.units.has(id):
-		line(details,prefs.t("本次行动点 %d / %d","Current AP %d / %d") % [game.battle.ap,game.battle.units[id].max_ap])
-	var counts := {}
-	for item in person.items: counts[item] = counts.get(item,0)+1
-	if counts.is_empty(): line(details,prefs.t("空行囊","Empty inventory"))
+		var power: int = game.Battle.WEAPONS[weapon_id][-1] + int(gear.accessory=="磨刀石")
+		line(profile,prefs.t("武器　%s　威力 %d","Weapon   %s   Power %d") % [attack,power])
+		line(profile,prefs.t("配饰　%s","Accessory   %s") % prefs.word(gear.accessory))
+	if game.can_equip():
+		var flow := HFlowContainer.new()
+		profile.add_child(flow)
+		for action in game.Characters.equipment_actions(game.members,owner_id):
+			var parts: PackedStringArray = action.split(":")
+			var button := Button.new()
+			if parts[0]=="revise":
+				button.text = prefs.t("改学 ","Learn ")+prefs.word(parts[2])
+				button.tooltip_text = prefs.t("消耗错印勘误章","Consumes a correction stamp")
+			elif parts[0]=="remove":
+				button.text = prefs.t("卸下 ","Remove ")+prefs.word(gear[parts[2]])
+			else:
+				button.text = prefs.t("装备 ","Equip ")+prefs.word(parts[3])
+				if parts[2]!=owner_id: button.text += " · "+prefs.word(game.members[parts[2]].name)
+			button.add_theme_font_size_override("font_size",14)
+			button.pressed.connect(change_gear.bind(action))
+			flow.add_child(button)
+	else:
+		line(profile,prefs.t("战前整队或回到驿道可更换。","Change gear on the road or before battle."),ASH,14)
+	for item in [gear.accessory,gear.get("accessory2","")]:
+		if item!="": line(profile,prefs.word(item)+"　"+item_info(item),LICHEN,14)
+
+func change_gear(action: String) -> void:
+	if game.choose(action):
+		show_owner(owner_id)
+		profile_tabs[selected_tab].grab_focus()
+		changed.emit()
+
+func effects(person: Dictionary) -> void:
+	if game.battle and game.battle.units.has(owner_id):
+		var unit: Dictionary = game.battle.units[owner_id]
+		line(profile,prefs.t("护盾 %d　毒素 %d","Guard %d    Poison %d") % [unit.guard,unit.toxin],LICHEN)
+		if game.battle.turn==owner_id:
+			line(profile,prefs.t("本次行动点 %d / %d","Current AP %d / %d") % [game.battle.ap,unit.max_ap],GOLD)
+		var flags := {"disarmed":["缴械","Disarmed"],"framed":["栽赃","Framed"],"paper_groom":["纸替身","Paper decoy"],"borrowed_ap":["下次行动少 1 点","−1 AP next turn"]}
+		for key in flags:
+			if unit.get(key,false): line(profile,prefs.t(flags[key][0],flags[key][1]))
+		if game.battle.wanted==owner_id: line(profile,prefs.t("通缉","Wanted"))
+	var kills: int = game.killed.size()+(game.chapters.prior_kills if game.chapters else 0)
+	if kills>game.BLOOD_THRESHOLD: line(profile,prefs.t("嗜血成性　·　主动杀害 %d","Bloodlust    ·    %d kills") % kills,GOLD)
+	var curses: Array = person.get("curses",[])
+	for curse in curses:
+		line(profile,"%s　%s" % [prefs.word(curse),prefs.word(game.Curses.DESCRIPTIONS[curse])])
+		if curse=="暴食": line(profile,prefs.t("距下次进食还剩 %d 个新地点。","New locations until next meal    %d") % person.meal_due)
+	for clause in person.get("burdens",[]): line(profile,prefs.word(str(clause)))
+	if person.get("fatal_pact",false) and "致命赌约" not in person.get("burdens",[]): line(profile,prefs.word("致命赌约"))
+	if person.get("envy_pact",false) and "嫉妒" not in curses: line(profile,prefs.t("嫉妒 · 免受队友伤害","Envy · Immune to allied damage"))
+	if profile.get_child_count()==0: line(profile,prefs.t("无生效中的状态","No active effects"),ASH)
+
+func item_info(item: String) -> String:
+	if item in game.Road.Goods.DESCRIPTIONS: return prefs.word(game.Road.Goods.DESCRIPTIONS[item])
+	if item in game.Items.GIFTS: return prefs.t("恶魔的礼物，绑定个人","Devil’s gift, bound")
+	if item in game.Items.SHORT: return prefs.word(game.Items.SHORT[item])
+	if item == game.Road.GLOVE: return prefs.t("列车交流时可尝试取钥匙。","Lift the corner key aboard the train.")
+	if item == game.Road.VENOM: return prefs.t("受邀同桌后使用一次，走私犯死亡，留下余货。","Use once at the offered meal. The smuggler dies and leaves his stock.")
+	if item == "警徽": return prefs.t("交易时亮出，没收走私犯的货物。","Show during trade to seize the cargo.")
+	if item == "备用止血包": return prefs.t("战斗中恢复生命。","Restore HP in combat.")
+	if item == "干粮": return prefs.t("战斗中进食，或抵消暴食的饥饿。","Eat in combat or satisfy Gluttony.")
+	if item == game.Road.TIP: return prefs.t("在岗哨或截票差役面前出示。","Present at the checkpoint or toll.")
+	if item == game.Characters.BELL: return prefs.t("能引开守卫，也能还给收钟人。","Distract a guard or return it to the bell keeper.")
+	if item == game.Chapters.ASH: return prefs.t("消耗后撤销上一步决定。","Spend to undo the last decision.")
+	if item in game.Characters.SKILL_ITEMS: return prefs.word(game.Characters.SKILL_ITEMS[item])
+	var base: String = game.Characters.base_item(item)
+	if base in game.Characters.ACCESSORIES:
+		return prefs.word(game.Characters.ACCESSORIES[base])+(prefs.t("，防御多 1 盾","  +1 guard when defending") if base!=item else "")
+	return ""
+
+func item_action(item: String) -> String:
+	if item==game.Chapters.ASH and owner_id in game.undo_point.get("owners",[]): return "undo"
+	if game.stage==game.Stage.CART and owner_id==game.road.speaker:
+		var action = Actions.PROPS.find_key(item)
+		if action!=null and game.can_choose(action): return action
+	return ""
+
+func show_items(bag: VBoxContainer, person: Dictionary) -> void:
+	var at_table: bool = game.table!=null and owner_id==game.wager_actor
+	var items := {}
+	for item in person.items: items[item] = items.get(item,0)+1
+	var wagering: Dictionary = game.table.visible().bag if at_table else {}
+	var heading: String = prefs.t("本场牌桌道具","Current wager items") if at_table else prefs.t("随身物品　%d","Carried items   %d") % items.size()
+	compact(bag,heading,GOLD,17)
+	var scroll := reader(bag)
+	var list := column(scroll)
+	if at_table:
+		if wagering.is_empty(): line(list,prefs.t("暂无道具","No items"),ASH)
+		for item in wagering:
+			if wagering[item]>0: item_row(list,item,wagering[item],"赌局道具","")
+		line(list,prefs.t("随身物品","Carried items"),GOLD)
+	if items.is_empty(): line(list,prefs.t("空行囊","Empty inventory"),ASH)
 	var groups := {}
-	for item in counts:
-		var category: String = item_category(item)
+	for item in items:
+		var category := item_category(item)
 		if not groups.has(category): groups[category] = []
 		groups[category].append(item)
-	for category in ["战斗用品","赌局道具","装备","旅途道具","情报与凭证"]:
-		if not groups.has(category): continue
-		line(details,category)
-		for item in groups[category]:
-			var desc: String = prefs.word(item)
-			if game.Items.GIFTS.has(item): desc += prefs.t("　·　恶魔的礼物，绑定个人","    ·    Devil’s gift, bound")
-			if item in game.Road.Goods.DESCRIPTIONS: desc += "　·　"+game.Road.Goods.DESCRIPTIONS[item]
-			if item == game.Road.GLOVE: desc += prefs.t("　·　列车交流时可尝试取钥匙。","    ·    Lift the corner key aboard the train.")
-			elif item == game.Road.VENOM: desc += prefs.t("　·　受邀同桌后使用一次，走私犯死亡，留下余货。","    ·    Use once at the offered meal. The smuggler dies and leaves his stock.")
-			elif item == "磨刀石": desc += prefs.t("　·　装进配饰栏，武器攻击威力 +1。","    ·    Equip in an accessory slot for +1 weapon power.")
-			line(details,"%s  ×%d" % [desc,counts[item]])
-			var action := ""
-			if game.stage == game.Stage.CART and id == game.road.speaker:
-				action = str(preload("res://encounter_actions.gd").PROPS.find_key(item)) if item in preload("res://encounter_actions.gd").PROPS.values() else ""
-				if not game.can_choose(action): action = ""
-			if item == game.Chapters.ASH and id in game.undo_point.get("owners",[]): action = "undo"
-			if action != "":
-				var use := Button.new()
-				use.text = ("撤销 · "+str(game.undo_point.label)) if action == "undo" else prefs.t("使用","Use")
-				use.pressed.connect(item_used.emit.bind(action,id))
-				details.add_child(use)
-	if game.table and id == game.wager_actor:
-		line(details,prefs.t("本场牌桌道具","Current wager items"))
-		var found := false
-		var items: Dictionary = game.table.visible().bag
-		for item in items:
-			if items[item] > 0:
-				line(details,"%s  ×%d" % [prefs.word(item),items[item]])
-				found = true
-		if not found: line(details,prefs.t("暂无道具","No items"))
+	# Live interactions come first even in a backpack filled with equipment.
+	for ready in [true,false]:
+		for category in CATEGORIES:
+			for item in groups.get(category,[]):
+				var action := item_action(item)
+				if action.is_empty() == ready: continue
+				item_row(list,item,items[item],category,action)
+
+func item_row(list: VBoxContainer, item: String, amount: int, category: String, action: String) -> void:
+	var row := HBoxContainer.new()
+	row.custom_minimum_size.y = 40
+	row.add_theme_constant_override("separation",8)
+	list.add_child(row)
+	var texture := Gallery.item(item)
+	var icon: Control
+	if texture:
+		var picture := TextureRect.new()
+		picture.texture = texture
+		picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		picture.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		icon = picture
+	else:
+		var seal := CategorySeal.new()
+		seal.category = category
+		icon = seal
+	icon.custom_minimum_size.x = 34
+	icon.mouse_filter = Control.MOUSE_FILTER_PASS
+	row.add_child(icon)
+	var text := compact(row,prefs.word(item)+"  ×%d" % amount,LICHEN if action!="" else BONE,15)
+	text.size_flags_stretch_ratio = .84
+	var info := item_info(item)
+	var category_name: String = prefs.t(category,CATEGORY_NAMES[CATEGORIES.find(category)])
+	var desc := compact(row,info if not info.is_empty() else category_name,ASH,14)
+	desc.size_flags_stretch_ratio = 1.45
+	var hint: String = prefs.word(item)+" · "+category_name+"\n"+info
+	text.tooltip_text = hint
+	icon.tooltip_text = hint
+	desc.tooltip_text = hint
+	if action!="":
+		var button := Button.new()
+		button.text = prefs.t("撤销","Undo") if action=="undo" else prefs.t("使用","Use")
+		button.tooltip_text = str(game.undo_point.label) if action=="undo" else hint
+		button.add_theme_font_size_override("font_size",14)
+		button.pressed.connect(item_used.emit.bind(action,owner_id))
+		row.add_child(button)
 
 func item_category(item: String) -> String:
-	if item in preload("res://core/night_goods.gd").COMBAT: return "战斗用品"
+	if item in game.Road.Goods.COMBAT: return "战斗用品"
 	if item in game.Items.GIFTS or item in game.Items.SHORT: return "赌局道具"
 	if game.Characters.slot(item) != "": return "装备"
 	if item in ["干粮","备用止血包"]: return "战斗用品"
 	if item in [game.Letter.LETTER,game.Letter.NOTICE,game.Letter.SEAT,game.Letter.RUBBING,"无主碑拓",game.Road.TIP] or item.ends_with("印记"): return "情报与凭证"
 	return "旅途道具"
 
-func change_gear(action: String) -> void:
-	if game.choose(action):
-		show_owner(owner_id)
-		changed.emit()
+func stop_status(road, stop: String, fork: bool) -> String:
+	if road.STOPS[stop]>road.limit(): return prefs.t("前路未通","Road locked")
+	if fork: return prefs.t("可前往","Accessible") if road.accessible(stop) else prefs.t("已办结","Resolved")
+	if road.mail_case and stop in road.mail_case.SITES and not road.mail_case.available(stop): return prefs.t("已办结","Resolved")
+	if stop in ["pawn","dealer"] and road.market.closed.has(stop): return prefs.t("已闭店","Closed")
+	if stop=="inn" and road.rested: return prefs.t("已休整","Rested")
+	if stop=="cache" and road.cached: return prefs.t("已取走行囊","Pack collected")
+	if stop=="cart" and not road.closed.is_empty(): return prefs.t("遭遇结束","Encounter resolved")
+	if stop=="imp" and road.creatures.imp_dead: return prefs.t("已办结","Resolved")
+	if stop=="toll" and road.creatures.toll_clear or stop=="bell_warden" and road.creatures.bell_clear: return prefs.t("已通过","Passed")
+	if stop in ["gate","altar"] and not road.accessible(stop): return prefs.t("已通过","Passed")
+	if road.patience.get(stop,-1)==0: return prefs.t("已收桌","Table closed")
+	return prefs.t("可前往","Accessible")
 
-func show_map(list: VBoxContainer) -> void:
-	var road = game.road
-	if game.stage == game.Stage.FORK:
-		var fork = road.fork_map
-		line(list,"岔路 · 沿路向东即可离开")
-		for place in fork.STOPS:
-			if fork.visible_on_map(place): line(list,fork.NAMES[place] + ("　· 队伍在此" if fork.nearby() == place else ""))
+func route_index(road, stops: Array, position_x: float) -> float:
+	var last := 0.
+	for index in stops.size():
+		var next: float = road.STOPS[stops[index]]
+		if position_x<=next:
+			var previous := index-1.0 if index>0 else -.5
+			return lerpf(previous,index,inverse_lerp(last,next,position_x))
+		last = next
+	return stops.size()-.5
+
+func show_map() -> void:
+	if not game.road:
+		line(self,prefs.t("此旅程没有驿道记录。","No road is recorded for this run."))
 		return
-	if not road:
-		line(list,prefs.t("此旅程没有驿道记录。","No road is recorded for this run."))
-		return
-	line(list,game.chapters.heading() if game.chapters else prefs.t("借火驿道","Ember Road"))
+	var fork: bool = game.stage==game.Stage.FORK
+	var road = game.road.fork_map if fork else game.road
+	var stops: Array = road.STOPS.keys().filter(func(id): return road.visible_on_map(id))
+	stops.sort_custom(func(a,b): return road.STOPS[a]<road.STOPS[b])
+	var heading: String = game.chapters.heading() if game.chapters else prefs.t("借火驿道","Ember Road")
+	if game.chapters and prefs.language == "en":
+		var number: String = "Final chapter" if game.chapters.final_chapter() else "Chapter %d" % game.chapters.visited.size()
+		heading = number+"    "+prefs.word(game.road.chapter)
+	if fork: heading = prefs.t("岔路 · 沿路向东即可离开","Fork · Follow the road east to leave")
+	var nearby: String = road.nearby()
+	compact(self,heading,GOLD,15)
 	var strip := RouteStrip.new()
-	strip.road = road
-	strip.custom_minimum_size.y = 54
-	list.add_child(strip)
-	for stop in road.STOPS:
-		if not road.visible_on_map(stop): continue
-		var status: String
-		if road.STOPS[stop] > road.limit(): status = prefs.t("前路未通","Road locked")
-		elif road.mail_case and stop in road.mail_case.SITES and not road.mail_case.available(stop): status = prefs.t("已办结","Resolved")
-		elif stop in ["pawn","dealer"] and road.market.closed.has(stop): status = prefs.t("已闭店","Closed")
-		elif stop == "inn" and road.rested: status = prefs.t("已休整","Rested")
-		elif stop == "cache" and road.cached: status = prefs.t("已取走行囊","Pack collected")
-		elif stop == "cart" and not road.closed.is_empty(): status = prefs.t("遭遇结束","Encounter resolved")
-		elif stop in ["gate","altar"] and not road.accessible(stop): status = prefs.t("已通过","Passed")
-		elif road.patience.get(stop,-1) == 0: status = prefs.t("已收桌","Table closed")
-		else: status = prefs.t("可前往","Accessible")
-		var nearby: bool = absf(road.x - float(road.STOPS[stop])) <= 72
-		var marker: String = prefs.t("　·　队伍在此","    ·    Party here") if nearby else ""
-		line(list,"%s    %s%s" % [prefs.word(road.stop_name(stop)),status,marker])
+	strip.here = route_index(road,stops,road.x)
+	strip.reach = route_index(road,stops,road.limit())
+	strip.custom_minimum_size.y = 87
+	strip.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	add_child(strip)
+	for stop in stops:
+		var current: bool = nearby==stop
+		var status := stop_status(road,stop,fork)
+		var locked: bool = road.STOPS[stop]>road.limit()
+		var tone := GOLD if current else (ASH if locked else LICHEN if road.accessible(stop) else BONE)
+		var stamp := column(strip)
+		stamp.add_theme_constant_override("separation",-2)
+		var name_label := compact(stamp,prefs.word(road.stop_name(stop)),tone,15)
+		name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		var subtitle := compact(stamp,prefs.t("队伍在此","Party here") if current else status,GOLD if current else ASH,13)
+		subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		subtitle.tooltip_text = status
+		if game.stage in [game.Stage.ROAD,game.Stage.FORK] and road.accessible(stop):
+			var select_stop := func(event: InputEvent):
+				if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+					get_viewport().set_input_as_handled()
+					destination_picked.emit(stop)
+			for tag in [name_label,subtitle]:
+				tag.mouse_filter=Control.MOUSE_FILTER_STOP
+				tag.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
+				tag.tooltip_text=prefs.t("走向","Walk to ")+prefs.word(road.stop_name(stop))
+				tag.gui_input.connect(select_stop)
+				tag.mouse_entered.connect(func(): name_label.add_theme_color_override("font_color",Color("#fff1ce")))
+				tag.mouse_exited.connect(func(): name_label.add_theme_color_override("font_color",tone))
+		strip.stamps.append({"label":stamp,"tone":tone,"current":current})

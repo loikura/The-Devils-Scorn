@@ -11,6 +11,10 @@ var luck: Array
 var distributions: Array
 var fixed_die: bool
 var live_catalog := false
+# Keep the historical play_<face> action for the first copy. Later copies also
+# identify the exact slot because a left-hand gift depends on the surviving order.
+var indexed_duplicates := false
+var picked_slot := -1
 var hidden_tray: bool
 var starting_tools := [[], []]
 var forced_prefix: Array
@@ -39,6 +43,8 @@ var won := false
 var penalty_percent := 100
 var last_die := 0
 var note := ""
+# Settled public cards only. A pass discloses neither face.
+var last_reveal: Array = []
 
 func _init(random: RandomNumberGenerator, target: int, actor: Dictionary, rival: Dictionary, gift: bool = false, live := false) -> void:
 	live_catalog = live
@@ -57,6 +63,7 @@ func _init(random: RandomNumberGenerator, target: int, actor: Dictionary, rival:
 	_restart()
 
 func _restart() -> void:
+	last_reveal = []
 	round_no = 1
 	ties = 0
 	scores = [0, 0]
@@ -286,14 +293,18 @@ func _compare(player_pass: bool) -> void:
 		if forced_prefix[seat] > 0:
 			hands[seat].pop_front()
 			forced_prefix[seat] -= 1
+		elif seat == 0 and picked_slot >= 0:
+			hands[0].remove_at(picked_slot)
 		else:
 			hands[seat].erase(selected[seat])
+	picked_slot = -1
 	var skipped := [player_pass, npc_pass]
 	for seat in 2:
 		if skipped[seat]:
 			passes[seat] -= 1
 	var forced: bool = player_pass != npc_pass and used_items[0 if npc_pass else 1].has(Items.WRIT)
 	var revealed := [revealed_card(0),revealed_card(1)] if live_catalog else selected
+	last_reveal = [] if (player_pass or npc_pass) and not forced else revealed.duplicate()
 	if (player_pass or npc_pass) and not forced:
 		note = "本轮跳过。双方已出的牌和用过的道具均消耗。"
 		for seat in 2:
@@ -326,10 +337,22 @@ func _compare(player_pass: bool) -> void:
 	round_no += 1
 	_draft()
 
+func slot_action(slot: int) -> String:
+	var face: int = hands[0][slot]
+	if indexed_duplicates and hands[0].find(face) != slot:
+		return "play_%d_%d" % [face,slot]
+	return "play_%d" % face
+
 func _play_id(action: String) -> int:
 	if not action.begins_with("play_"):
 		return -1
 	var suffix := action.substr(5)
+	if indexed_duplicates and "_" in suffix:
+		var pos := suffix.get_slice("_",1)
+		if forced_prefix[0] > 0 or not pos.is_valid_int(): return -1
+		var index := int(pos)
+		if index < 1 or index >= hands[0].size() or slot_action(index) != action: return -1
+		suffix = suffix.get_slice("_",0)
 	if not suffix.is_valid_int():
 		return -1
 	var card := int(suffix)
@@ -397,8 +420,10 @@ func options() -> Dictionary:
 						actions["flip"] = "确认翻转"
 				actions["cancel"] = "取消选取"
 				return actions
-			for card in playable(0):
-				actions["play_%d" % card] = Cards.label(card)
+			var legal := playable(0)
+			for slot in (1 if forced_prefix[0] > 0 else hands[0].size()):
+				var face: int = hands[0][slot]
+				if face in legal: actions[slot_action(slot)] = Cards.label(face)
 			if _available(0, Items.TICKET): actions["ticket"] = "用车票换一张手牌"
 			if _available(0, Items.HOOK): actions["hook"] = "用银钩交换一张手牌"
 			if _available(0, Items.GLASS): actions["glass"] = "用天秤翻转牌面"
@@ -484,6 +509,7 @@ func choose(action: String) -> bool:
 				"play":
 					_npc_lock()
 					selected[0] = index
+					picked_slot = int(parts[2]) if parts.size() == 3 else -1
 					phase = Phase.COMPARE
 	return true
 

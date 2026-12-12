@@ -1,5 +1,6 @@
-extends MarginContainer
+extends Control
 
+const Gallery = preload("res://gallery.gd")
 const Run = preload("res://core/run.gd")
 const RoadView = preload("res://road_view.gd")
 const Surface = preload("res://encounter_view.gd")
@@ -12,26 +13,23 @@ const PawnLedger = preload("res://core/pawn_ledger.gd")
 var pawn_path := "user://pawn.cfg"
 var combat_category := ""
 var game
-var box := VBoxContainer.new()
+@onready var world: Control = $World
+@onready var dock: PanelContainer = $Dock
+@onready var box: VBoxContainer = $Dock/Stack/Body/Actions/Choices
+@onready var notes: ScrollContainer = $Dock/Stack/Body/Notes
+@onready var details: VBoxContainer = $Dock/Stack/Body/Notes/Details
+@onready var heading: Label = $Dock/Stack/Heading/Title
 var origin_preview := ""
 var run_seed := 0
-var scroll := ScrollContainer.new()
+@onready var scroll: ScrollContainer = $Dock/Stack/Body/Actions
 var last_stage := -1
 var panels
-var toolbar := HFlowContainer.new()
+@onready var toolbar: HBoxContainer = $Dock/Stack/Heading/Toolbar
 @onready var prefs = get_node("/root/Preferences")
 
 func _ready() -> void:
-	var layout := VBoxContainer.new()
-	add_child(layout)
-	layout.add_child(toolbar)
-	layout.add_child(scroll)
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.add_child(box)
-	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	box.add_theme_constant_override("separation", 10)
 	panels = Panels.new()
+	notes.item_rect_changed.connect(dock.queue_redraw)
 	panels.journey = self
 	add_child(panels)
 	prefs.bindings_changed.connect(refresh_interface)
@@ -45,11 +43,20 @@ func refresh_interface() -> void:
 		child.queue_free()
 	for entry in [["inventory","行囊","Inventory"],["map","地图","Map"],["menu","菜单","Menu"]]:
 		var button := button_line(prefs.t(entry[1],entry[2]),panels.open_page.bind(entry[0]),toolbar)
+		Gallery.emblem(button,entry[0],21)
 		button.tooltip_text = prefs.t("快捷键 ","Shortcut: ") + prefs.key_text(entry[0])
 	if game: draw_screen()
 
 func new_run() -> void:
 	run_seed = Time.get_ticks_usec()
+	# A shared seed fixes only the starting roll. Keep demonstration pawn tickets
+	# separate from the player's real ledger, including when restarting a run.
+	for arg in OS.get_cmdline_user_args():
+		if not arg.begins_with("--journey-seed="): continue
+		var value := arg.trim_prefix("--journey-seed=")
+		if value.is_valid_int() and str(int(value)) == value:
+			run_seed = int(value)
+			pawn_path = "user://preview-pawn.cfg"
 	game = Run.new(run_seed,PawnLedger.read_item(pawn_path),true)
 	combat_category = ""
 	origin_preview = ""
@@ -57,35 +64,29 @@ func new_run() -> void:
 	draw_screen()
 
 func show_origins() -> void:
-	label_line(prefs.t("选择你的开局角色","Choose your starting character"),30)
-	var list := GridContainer.new()
-	list.columns = 2
-	box.add_child(list)
-	for id in Run.Characters.ORIGINS:
-		var role: Array = Run.Characters.ORIGINS[id]
-		var choice := button_line(prefs.t(role[0],role[1]),preview_role.bind(id),list)
-		if id == "scavenger" and origin_preview.is_empty(): choice.grab_focus()
-	if not origin_preview.is_empty():
-		var role: Array = Run.Characters.ORIGINS[origin_preview]
-		label_line(prefs.t(role[0],role[1]),23)
-		label_line(prefs.t(role[2],role[3]))
-		button_line(prefs.t("以此身份独自出发","Set out alone"),act.bind("origin:"+origin_preview)).grab_focus()
-	button_line(prefs.t("返回首页","Return to title"),return_to_menu)
+	var picker := preload("res://origin_select.gd").new()
+	box.add_child(picker)
+	picker.build(self)
 
 func preview_role(id: String) -> void:
 	origin_preview = id
 	draw_screen()
+
+func place_scene(view: Control) -> void:
+	world.add_child(view)
+	view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 func label_line(words: String, size: int = 17) -> Label:
 	var line := Label.new()
 	line.text = prefs.word(words)
 	line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	line.add_theme_font_size_override("font_size", size)
-	box.add_child(line)
+	(details if world.visible else box).add_child(line)
 	return line
 
 func button_line(words: String, handler: Callable, parent: Control = box) -> Button:
 	var button := Button.new()
+	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	button.text = prefs.word(words)
 	if words.begins_with("选取 "):
 		var item := words.trim_prefix("选取 ")
@@ -106,91 +107,102 @@ func button_line(words: String, handler: Callable, parent: Control = box) -> But
 
 func table_info() -> void:
 	var view: Dictionary = game.table.visible()
+	var phase: int = game.table.phase
+	var phases = game.Table.Phase
 	if game.rules_version >= 15:
 		var phase_name := ["四件取一","观察对面","选一张扣下","开牌或跳过","最后的申诉","结算"]
-		label_line(phase_name[game.table.phase],22)
-	label_line("第 %d / %d 轮　抢 %d 胜　比分 %d : %d　剩余跳过 %d : %d" % [view.round, view.limit, view.goal, view.scores[0], view.scores[1], view.passes[0], view.passes[1]])
-	var stake := "罚金 25，怯懦 +5，傲慢 −5"
-	if view.ties > 0:
-		label_line("本场已出现 %d 次同牌加赛" % view.ties)
-	if view.forced_prefix > 0:
-		label_line("左手还锁着 %d 张牌。只能出最左一张，不能跳过。" % view.forced_prefix)
-	elif view.color != "":
-		label_line("舞约生效。有%s牌时须从中出一张。" % ("红" if view.color == "red" else "黑"))
-	if view.targeting == game.Items.GLASS:
-		label_line("勾选至多一张自己的牌及任意数量的对手牌背，再确认翻转。")
-	elif view.targeting == game.Items.LEFT_HAND:
-		label_line("从左起几张变成大王？从本轮起必须依次打出，期间不能跳过。")
-	if not view.forecast.is_empty():
-		var tools: Array = view.forecast.tools
-		label_line("瓶中所见　对手出 %s　用具：%s" % [Cards.label(view.forecast.card), "无" if tools.is_empty() else "、".join(tools)])
+		var en_name := ["Choose one item","Watch the rival","Play one card","Reveal or pass","Appeal","Result"]
+		heading.text += "　·　"+prefs.t(phase_name[phase],en_name[phase])
+	var stake: String = prefs.t("罚金 25，怯懦 +5，傲慢 −5","25 gold, fear +5, pride −5")
 	if game.wager_target == "demon":
-		stake = "全队灵魂"
+		stake = prefs.t("全队灵魂","The whole party’s souls")
 	elif game.wager_is_fatal():
-		stake = "契约生效，旅程结束"
+		stake = prefs.t("契约生效，旅程结束","The pact ends your run")
 	elif game.wager_target == "duel":
-		stake = "%s阵亡" % game.members[game.challenger].name
+		stake = prefs.t("%s阵亡","%s dies") % prefs.word(game.members[game.challenger].name)
 	elif not game.chapters and game.wager_source == Run.Stage.BOSS and game.wager_target != "steal_hook":
-		stake += "，失去通关资格"
-	label_line("败局代价　" + stake)
-	var stock := PackedStringArray()
-	for item in view.bag:
-		if view.bag[item] > 0:
-			stock.append("%s ×%d" % [item, view.bag[item]])
-	label_line("手中道具　" + ("无" if stock.is_empty() else "　".join(stock)))
-	var faces := PackedStringArray()
-	for card in view.hand:
-		faces.append(Cards.label(card))
-	if game.rules_version < 15 or game.table.phase != game.Table.Phase.PICK: label_line("手牌　" + "　".join(faces))
-	if view.selected_card >= 0:
-		label_line("已扣下 " + Cards.label(view.selected_card))
-	if not view.opponent_tray.is_empty():
-		label_line("对手候选　" + "／".join(view.opponent_tray))
-	elif game.table.hidden_tray:
-		label_line("对手遮住了候选道具。")
-	if not view.observed_pick.is_empty():
-		label_line("望远镜里看到　" + view.observed_pick)
-	if not view.note.is_empty():
-		label_line(view.note)
+		stake += prefs.t("，失去通关资格",", lose passage")
+	var cost := label_line(prefs.t("败局代价　","At risk    ")+stake,16)
+	cost.add_theme_color_override("font_color",Color("#f3b299"))
+	if phase != phases.APPEAL:
+		var passes: String = prefs.t("剩余跳过　我方 %d　对手 %d","Passes left    You %d   Rival %d") % [view.passes[0],view.passes[1]]
+		if view.ties>0: passes += prefs.t("　平局 %d","    Ties %d") % view.ties
+		label_line(passes,15)
+	if phase in [phases.DRAFT,phases.APPEAL] and not view.note.is_empty(): label_line(view.note,15)
+	if phase in [phases.PICK,phases.COMPARE]:
+		if view.targeting == game.Items.GLASS:
+			label_line(prefs.t("选自己至多一张，对方任意张，再翻转。","Select up to one of yours and any rival backs."),16)
+		elif view.targeting == game.Items.LEFT_HAND:
+			label_line(prefs.t("从左点金，依次打出，期间不能跳过。","Gild from the left. Play in order without passing."),16)
+		elif view.forced_prefix > 0:
+			label_line(prefs.t("锁定 %d 张，须出最左一张，不能跳过。","%d locked. Play leftmost. No pass.") % view.forced_prefix,16)
+		elif view.color != "":
+			var red: bool = view.color=="red"
+			label_line(prefs.t("舞约生效，须优先出红牌。","Play red if possible.") if red else prefs.t("舞约生效，须优先出黑牌。","Play black if possible."),16)
+		if not view.forecast.is_empty():
+			var tools := PackedStringArray()
+			for tool in view.forecast.tools: tools.append(prefs.word(tool))
+			var shown: String = " · ".join(tools) if not tools.is_empty() else prefs.t("无道具","No items")
+			label_line(prefs.t("瓶中所见　%s　%s","Forecast    %s   %s") % [Cards.label(view.forecast.card),shown],16)
+	if not view.observed_pick.is_empty(): label_line(prefs.t("望远镜　","Spyglass    ")+prefs.word(view.observed_pick),16)
+	if phase in [phases.DRAFT,phases.OBSERVE]:
+		var faces := PackedStringArray()
+		for card in view.hand: faces.append(Cards.label(card))
+		label_line(prefs.t("手牌　","Hand    ")+"  ".join(faces),16 if faces.size()<10 else 14)
+	if not view.bag.is_empty() and phase!=phases.APPEAL:
+		var stock := PackedStringArray()
+		for item in view.bag:
+			stock.append(prefs.word(item)+(" ×%d"%view.bag[item] if view.bag[item]>1 else ""))
+		label_line(prefs.t("道具　","Items    ")+" · ".join(stock),15)
 
 func show_cabinet() -> void:
 	var site: Array = game.Road.Goods.CASES[game.road.chapter]
-	label_line(site[0],30)
+	heading.text = prefs.word(site[0])
 	var scene := preload("res://cabinet_view.gd").new()
 	scene.chapter = game.road.chapter
-	box.add_child(scene)
+	scene.game = game
+	scene.submitted.connect(act)
+	place_scene(scene)
 	label_line(site[1])
 	label_line("一人伸手，三格合拢。只能取一件。身上有 %d 枚金币。" % game.coins)
+	var offers := HBoxContainer.new()
+	box.add_child(offers)
 	for item in game.road.goods.offers:
-		var row := HBoxContainer.new()
-		box.add_child(row)
-		var button := button_line("%s　%d 金" % [item,game.Road.Goods.price(item)],act.bind("claim:"+item),row)
-		button.custom_minimum_size = Vector2(160,40)
+		var slot := VBoxContainer.new()
+		slot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		offers.add_child(slot)
+		var button := button_line("%s　%d 金" % [item,game.Road.Goods.price(item)],act.bind("claim:"+item),slot)
 		button.disabled = not game.can_choose("claim:"+item)
+		button.tooltip_text = game.Road.Goods.DESCRIPTIONS[item]
 		var detail := Label.new()
-		detail.text = game.Road.Goods.DESCRIPTIONS[item]
+		detail.text = button.tooltip_text
 		detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		detail.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		row.add_child(detail)
+		detail.add_theme_font_size_override("font_size",15)
+		slot.add_child(detail)
 	var deal: Dictionary = game.road.goods.side_offer(game)
-	var alternative := button_line("%s　·　%s换%s" % [site[2],deal.cost,deal.item],act.bind("keep_vigil"))
+	var exits := HFlowContainer.new()
+	box.add_child(exits)
+	var alternative := button_line("%s　·　%s换%s" % [site[2],deal.cost,deal.item],act.bind("keep_vigil"),exits)
 	alternative.disabled = not game.can_choose("keep_vigil")
-	button_line("合上橱窗",act.bind("shut_case"))
+	button_line("合上橱窗",act.bind("shut_case"),exits)
 
 func show_road() -> void:
 	var in_fork: bool = game.stage == Run.Stage.FORK
 	var road = game.road.fork_map if in_fork else game.road
-	label_line("岔路" if in_fork else game.chapters.heading() if game.chapters else "借火驿道",30)
+	heading.text = prefs.word("岔路" if in_fork else game.chapters.heading() if game.chapters else "借火驿道")
 	var map := RoadView.new()
 	map.road = road
+	map.mirror = not in_fork and game.has_finale() and game.all_dead_before_gate()
 	map.party_size = game.members.size()
+	for id in game.members: map.travellers.append(str(game.members[id].get("origin",id)))
 	var interact := Button.new()
 	map.prompt_changed.connect(func(value: String):
 		var stop: String = road.nearby()
 		interact.text = value
-		interact.disabled = stop.is_empty())
+		interact.disabled = stop.is_empty()
+		interact.visible = not stop.is_empty())
 	map.entered.connect(act)
-	box.add_child(map)
+	place_scene(map)
 	box.add_child(interact)
 	if game.rules_version >= 15:
 		var shortcuts := HFlowContainer.new()
@@ -200,10 +212,16 @@ func show_road() -> void:
 		for stop in stops:
 			if not road.accessible(stop) or road.STOPS[stop] < road.x-76.: continue
 			var travel := button_line("走向"+road.stop_name(stop),map.walk_to.bind(stop),shortcuts)
-			travel.tooltip_text = "沿路走近并互动。途中可用方向键接管。"
+			travel.custom_minimum_size.y=46
+			Gallery.emblem(travel,"out" if stop in ["fork_out","boss"] else "candle",25)
+			travel.tooltip_text = prefs.t("沿路走近并互动，途中可用移动键接管。","Walk there and interact. Movement keys interrupt travel.")
 			shown += 1
 			if shown == 3: break
 	interact.pressed.connect(map.interact)
+	interact.custom_minimum_size.y = 36
+	if not in_fork:
+		var lead = game.members[game.leader]
+		label_line(prefs.t("%s　生命 %d / %d","%s   HP %d / %d") % [prefs.word(lead.name),lead.hp,lead.max_hp])
 	label_line(prefs.t("出面者　%s　·　金币 %d","Speaker    %s    ·    Gold %d") % [prefs.word(game.members[game.road.speaker].name), game.coins])
 	var row := HBoxContainer.new()
 	box.add_child(row)
@@ -218,7 +236,7 @@ func show_surface() -> Control:
 	if game.rules_version >= 15 and game.stage == Run.Stage.BATTLE:
 		board.set_targets(game.options(),"basic" if combat_category.is_empty() else combat_category)
 	board.submitted.connect(act)
-	box.add_child(board)
+	place_scene(board)
 	return board
 
 func action_caption(id: String, caption: String) -> String:
@@ -230,11 +248,17 @@ func action_caption(id: String, caption: String) -> String:
 		var member_name: String = prefs.word(game.members[id.trim_prefix("speak:")].name)
 		if game.stage == Run.Stage.ROAD: return "Speak as " + member_name
 		var left: int = game.road.patience[game.road.npc] - 1
-		return "Seat %s (%s)" % [member_name,"table will close" if left == 0 else "%d patience left" % left]
+		var price := "table will close" if left == 0 else "%d patience left" % left
+		var speaker_id := id.trim_prefix("speak:")
+		if game.road.will_pay_to_switch(game, speaker_id):
+			price += ", fatal" if game.members[speaker_id].hp <= game.Curses.BLOOD_PRICE else ", pay %d HP" % game.Curses.BLOOD_PRICE
+		return "Seat %s (%s)" % [member_name,price]
 	if id == "slip_past":
 		var place: String = game.road.npc
 		return "50%% chance to get past. %s gains %d fear. Failure starts a fight." % [prefs.word(game.members[game.road.speaker].name),game.road.creatures.fear_cost(game.members[game.road.speaker],place)]
 	if game.stage == Run.Stage.CART and id in ["talk","trade"] and game.Curses.has(game.members[game.road.speaker],"色欲"):
+		if game.members[game.road.speaker].hp <= game.Curses.BLOOD_PRICE:
+			return "Trade (fatal)" if id == "trade" else "Talk (fatal)"
 		return "Trade (pay 3 HP, goods cost no gold)" if id == "trade" else "Talk (pay 3 HP)"
 	if id == "buy" and game.stage == Run.Stage.CART:
 		return "Collect the crate (blood paid)" if game.Curses.has(game.members[game.road.speaker],"色欲") else "Buy the crate (%d gold)" % game.road.price(game)
@@ -258,31 +282,50 @@ func show_wager_seating(actions: Dictionary) -> void:
 
 func draft_cards(actions: Dictionary) -> void:
 	var grid := GridContainer.new()
-	grid.columns = 2
-	grid.add_theme_constant_override("h_separation", 14)
+	grid.columns = 4
+	grid.add_theme_constant_override("h_separation", 8)
 	box.add_child(grid)
+	var hint := Label.new()
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hint.add_theme_color_override("font_color",Color("#efd3ad"))
+	box.add_child(hint)
+	hint.hide()
 	for i in 4:
 		var id := "take_%d" % i
-		var card := VBoxContainer.new()
-		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		grid.add_child(card)
 		var pick := Button.new()
-		pick.text = prefs.t("选取 ","Take ") + prefs.word(game.table.trays[0][i])
-		pick.pressed.connect(act.bind(id))
-		card.add_child(pick)
 		var item: String = game.table.trays[0][i]
-		pick.tooltip_text = game.Items.HELP.get(item,game.Items.SHORT.get(item,""))
-		var detail := Label.new()
-		detail.text = game.Items.SHORT.get(item,"试玩样品，无主动效果。")
-		detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		card.add_child(detail)
+		pick.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		pick.custom_minimum_size.y = 42
+		pick.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		pick.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		pick.text = prefs.t("选取 ","Take ") + prefs.word(item)
+		pick.pressed.connect(act.bind(id))
+		grid.add_child(pick)
+		var detail: String = Surface.Etching.item_hint(item,prefs)
+		pick.tooltip_text = prefs.word(item)+"\n"+detail
+		var show_hint := func():
+			hint.text = detail
+			hint.show()
+		pick.focus_entered.connect(show_hint)
+		pick.mouse_entered.connect(show_hint)
+		pick.focus_exited.connect(hint.hide)
+		pick.mouse_exited.connect(hint.hide)
 
 func draw_screen() -> void:
-	for node in box.get_children():
-		box.remove_child(node)
-		node.queue_free()
+	for region in [box,world,details]:
+		for node in region.get_children():
+			region.remove_child(node)
+			node.queue_free()
+	box.size_flags_vertical = Control.SIZE_EXPAND_FILL if game.stage == Run.Stage.ORIGIN else Control.SIZE_SHRINK_BEGIN
+	world.visible = game.stage != Run.Stage.ORIGIN
+	dock.ornamented = world.visible
+	dock.queue_redraw()
+	dock.anchor_top = world.anchor_bottom if world.visible else 0.0
+	$Dock/Stack/Heading.visible = world.visible
+	notes.visible = world.visible
 	if last_stage != game.stage:
 		scroll.scroll_vertical = 0
+		notes.scroll_vertical = 0
 		last_stage = game.stage
 	toolbar.visible = game.stage != Run.Stage.ORIGIN
 	if game.stage == Run.Stage.ORIGIN:
@@ -294,6 +337,27 @@ func draw_screen() -> void:
 	if game.stage in [Run.Stage.ROAD,Run.Stage.FORK]:
 		show_road()
 		return
+	if game.stage == Run.Stage.CHAPTER_CHOICE:
+		var spread := preload("res://chapter_spread.gd").new()
+		spread.options = game.chapters.offered.duplicate()
+		spread.submitted.connect(act)
+		place_scene(spread)
+		var final_turn: bool = game.chapters.visited.size() >= game.chapters.REGULAR_COUNT
+		heading.text = prefs.t("最终章" if final_turn else "魔人故事 · 章节岔路","Last chapter" if final_turn else "Fork in the story")
+		var options: Dictionary = game.options()
+		var directions := HFlowContainer.new()
+		box.add_child(directions)
+		for region in spread.options:
+			var route := button_line(region,act.bind("chapter:"+str(region)),directions)
+			route.custom_minimum_size=Vector2(185,48)
+			Gallery.emblem(route,"out")
+		if options.has("return_chapter"):
+			var back := button_line(prefs.t("翻回上一章","Revisit chapter"),act.bind("return_chapter"),directions)
+			back.custom_minimum_size=Vector2(140,48)
+			back.tooltip_text=options.return_chapter
+			Gallery.emblem(back,"quill")
+		label_line(game.chapters.heading())
+		return
 	var title: String
 	match game.stage:
 		Run.Stage.SELECT_FIGHTER: title = prefs.t("选择谁上赌桌","Choose a player") if game.selects_wager_player() else TITLES[game.stage]
@@ -302,7 +366,6 @@ func draw_screen() -> void:
 		Run.Stage.LETTER: title = game.road.NAMES[game.road.mail_case.site]
 		Run.Stage.WAYPOINT: title = game.waypoint.title
 		Run.Stage.CART: title = "熄火的蒸汽列车"
-		Run.Stage.CHAPTER_CHOICE: title = "魔人故事 · 章节岔路"
 		Run.Stage.BOSS: title = "终章门楼" if game.chapters else TITLES[game.stage]
 		Run.Stage.SPOILS: title = "决定走私犯的命运" if game.spared else "选择一项回报"
 		Run.Stage.SHOP: title = game.road.NAMES[game.road.npc]
@@ -310,7 +373,7 @@ func draw_screen() -> void:
 		Run.Stage.PURCHASE: title = "贪婪索债"
 		Run.Stage.BATTLE: title = game.road.stop_name(game.battle.creature) if game.battle.creature != "" else game.road.NAMES[game.battle.merchant] if game.battle.merchant != "" else "昨日法庭 · 先判官" if game.battle.trial else "镜像队伍" if game.battle.mirror else ("驿道交锋" if game.battle.cart_fight or game.battle.gate_fight or game.battle.merchant != "" else "守门首领战")
 		_: title = TITLES[game.stage]
-	label_line(title, 30)
+	heading.text = prefs.word(title)
 	var actions: Dictionary = game.options()
 	if game.stage == Run.Stage.SELECT_FIGHTER and game.selects_wager_player():
 		show_wager_seating(actions)
@@ -318,12 +381,27 @@ func draw_screen() -> void:
 	var board
 	if game.stage in [Run.Stage.CART, Run.Stage.BATTLE, Run.Stage.TABLE]:
 		board = show_surface()
+	else:
+		var place := preload("res://cabinet_view.gd").new()
+		place.game = game
+		place.chapter = game.road.chapter if game.road else ""
+		place.landmark = game.road.npc if game.road else ""
+		if game.stage == Run.Stage.LETTER: place.landmark = game.road.mail_case.site
+		if game.stage == Run.Stage.ALTAR or game.stage == Run.Stage.WAYPOINT: place.landmark = "altar"
+		if game.stage == Run.Stage.END: place.landmark = "end"
+		place_scene(place)
+	if game.stage == Run.Stage.BOSS and not game.final_gate().is_empty():
+		heading.text = prefs.word(game.road.chapter)+"　·　"+prefs.word(game.road.finale)
+	if game.stage == Run.Stage.BATTLE and not game.battle.finale.is_empty():
+		heading.text = prefs.word(game.battle.finale)
 	if game.stage == Run.Stage.TABLE and game.selects_wager_player():
-		label_line(prefs.t("本场出牌者　%s","At the table    %s") % prefs.word(game.members[game.wager_actor].name))
+		heading.text += "　·　" + prefs.word(game.members[game.wager_actor].name)
 	var encounter: bool = game.stage in [Run.Stage.CART,Run.Stage.GATE,Run.Stage.BOSS,Run.Stage.SHOP,Run.Stage.LETTER,Run.Stage.CREATURE,Run.Stage.ALTAR,Run.Stage.WAYPOINT]
-	if game.road and game.stage in [Run.Stage.CART, Run.Stage.GATE, Run.Stage.BOSS]:
+	if game.stage == Run.Stage.CART:
+		label_line(prefs.t("出面者　%s　·　对方傲慢 %d","Speaker   %s   ·   Opponent pride %d") % [prefs.word(game.members[game.road.speaker].name),game.road.PRIDE.cart])
+	elif game.road and game.stage in [Run.Stage.GATE,Run.Stage.BOSS] and game.final_gate().is_empty():
 		label_line(prefs.t("出面者　%s　·　对方傲慢 %d　·　耐心 %d/%d　·　金币 %d","Speaker %s    ·    NPC pride %d    ·    Patience %d/%d    ·    Gold %d") % [prefs.word(game.members[game.road.speaker].name), game.road.PRIDE[game.road.npc], game.road.patience[game.road.npc], game.road.initial_patience(game,game.road.npc), game.coins])
-	var show_roster: bool = not encounter and game.stage not in [Run.Stage.TABLE,Run.Stage.BATTLE,Run.Stage.CHAPTER_CHOICE]
+	var show_roster: bool = not encounter and game.stage not in [Run.Stage.TABLE,Run.Stage.BATTLE,Run.Stage.CHAPTER_CHOICE,Run.Stage.END]
 	if show_roster:
 		var roster := PackedStringArray()
 		for id in game.members:
@@ -371,22 +449,38 @@ func draw_screen() -> void:
 	elif game.stage == Run.Stage.WAYPOINT:
 		label_line(game.waypoint.description())
 	elif game.stage == Run.Stage.BATTLE:
-		if game.rules_version >= 15 and game.battle.phase == game.battle.Phase.ACTIVE:
+		if game.rules_version >= 15 and game.battle.modern and game.battle.phase == game.battle.Phase.ACTIVE:
 			var b = game.battle
-			label_line("第 %d 轮　%s　行动点 %d / %d" % [b.round_no,b.units[b.turn].name,b.ap,b.units[b.turn].max_ap],21)
+			if not combat_category.is_empty() and combat_category.begins_with("skill"):
+				var skills: Array = b.Skills.names(b.units[b.turn])
+				var index := int(combat_category.trim_prefix("skill"))
+				if index < skills.size(): label_line(b.Skills.DATA[skills[index]][2])
+			if not combat_category:
+				var current_unit: Dictionary = b.units[b.turn]
+				var tactics := PackedStringArray()
+				for skill in b.Skills.names(current_unit):
+					var info: Array = b.Skills.DATA[skill]
+					tactics.append("%s %d" % [prefs.word(skill),info[0]])
+				label_line(prefs.t("技能耗点　","AP cost    ")+"　".join(tactics),15)
+			if not b.finale.is_empty():
+				label_line(prefs.word(game.Finale.STRANGERS[b.finale].skill),15)
 			if b.trial or b.mirror: label_line(b.summary())
 			elif not b.journal.is_empty(): label_line(b.journal.back())
 		else: label_line(game.battle.summary())
 	elif game.stage == Run.Stage.ALTAR and game.road and game.road.fork_map:
 		label_line("屋内有可以休整的床铺。" if game.road.fork_map.nearby() == "fork_rest" else "碑前留着旧契约。你可以查看，也可以直接离开。")
 	elif game.stage == Run.Stage.BOSS and game.road and game.road.creatures:
-		label_line("前方是本局的最终门楼，无法逃离。守门人握紧了门闩。")
+		var meeting: Dictionary = game.final_gate()
+		if meeting.is_empty():
+			label_line(prefs.t("门前只站着你们自己。","Your own party stands at the gate."))
+		else:
+			label_line(prefs.word(meeting.line))
+			var clue := label_line(prefs.word(meeting.hint),15)
+			clue.add_theme_color_override("font_color",Color("#e1b77f"))
 	elif game.stage == Run.Stage.TABLE:
 		table_info()
-	elif game.stage == Run.Stage.CHAPTER_CHOICE:
-		label_line(game.chapters.heading())
 	elif game.stage == Run.Stage.END:
-		label_line(game.ending, 23)
+		label_line(game.ending, 19)
 	else:
 		label_line(DESCRIPTIONS[game.stage], 21)
 	if encounter:
@@ -397,7 +491,7 @@ func draw_screen() -> void:
 			if game.choose(action) and game.stage == Run.Stage.SELECT_FIGHTER and game.can_choose(member): game.choose(member)
 			draw_screen())
 		menu.build(game,prefs,actions,board,action_caption)
-		if not game.events.is_empty():
+		if not game.events.is_empty() and game.stage != Run.Stage.BOSS and not (game.stage==Run.Stage.CART and game.road.tab=="meet"):
 			var latest := label_line(game.events.back(),15)
 			latest.mouse_filter = Control.MOUSE_FILTER_PASS
 			latest.tooltip_text = "\n".join(game.events.slice(maxi(0,game.events.size()-4)))
@@ -406,8 +500,7 @@ func draw_screen() -> void:
 	if drafting: draft_cards(actions)
 	var parent: Control = box
 	if game.stage == Run.Stage.TABLE and game.table.phase == game.Table.Phase.PICK:
-		var grid := GridContainer.new()
-		grid.columns = 5
+		var grid := HFlowContainer.new()
 		box.add_child(grid)
 		parent = grid
 	var combat_bar: bool = game.stage == Run.Stage.BATTLE and game.battle.modern and game.battle.phase == game.Battle.Phase.ACTIVE
@@ -422,10 +515,10 @@ func draw_screen() -> void:
 			caption = detail.get_slice("（",0).get_slice(" (",0)
 		var button := button_line(caption, act.bind(id), parent)
 		if game.rules_version >= 15 and id.begins_with("play_"):
-			var face: int = int(id.trim_prefix("play_"))
+			var face: int = int(id.get_slice("_",1))
 			button.text = Cards.label(face)
-			button.custom_minimum_size = Vector2(58,61)
-			button.add_theme_font_size_override("font_size",23)
+			button.custom_minimum_size = Vector2(44,40)
+			button.add_theme_font_size_override("font_size",18)
 			button.add_theme_color_override("font_color",Color("#ffa9a1") if Cards.color(face) == "red" else Color("#ebdfc8"))
 			button.tooltip_text = "扣下这张牌"
 		elif id.begins_with("reveal:"):
@@ -434,6 +527,7 @@ func draw_screen() -> void:
 	if game.stage == Run.Stage.END:
 		button_line("再来一局", new_run)
 		button_line("返回首页", return_to_menu)
+		return
 	if game.rules_version >= 15 and game.stage in [Run.Stage.TABLE,Run.Stage.BATTLE]: return
 	for entry in game.events.slice(maxi(0, game.events.size() - 4)):
 		label_line(entry, 15)
@@ -461,14 +555,23 @@ func show_combat_actions(actions: Dictionary) -> void:
 		if options.size() == 1 and group in ["defend","escape"]: handler = act.bind(options[0])
 		var button := button_line(entries[group],handler,bar)
 		button.disabled = options.is_empty()
+		var emblem: String = {"basic":"attack","skill3":"quill"}.get(group,group)
+		Gallery.emblem(button,emblem,26)
+		button.custom_minimum_size = Vector2(92,49)
+		if group == combat_category:
+			button.add_theme_stylebox_override("normal",button.get_theme_stylebox("pressed"))
+		if group.begins_with("skill"):
+			button.add_theme_color_override("font_color",Color("#eed09c"))
 		if group == "escape" and battle.flight != null:
 			button.tooltip_text = str(actions.get("escape","最终首领无路可逃。" if battle.contact == "boss" else "对方具有疾速，无法逃跑。"))
 		if group.begins_with("skill"):
 			var data: Array = battle.Skills.DATA[entries[group]]
 			button.tooltip_text = "%d 点 · %s" % [data[0],data[2]]
+	var targets := HFlowContainer.new()
+	box.add_child(targets)
 	for action in selections.get(combat_category,[]):
-		button_line(actions[action],act.bind(action))
-	button_line(actions.end_turn,act.bind("end_turn"))
+		button_line(actions[action],act.bind(action),targets)
+	button_line(actions.end_turn,act.bind("end_turn"),targets)
 
 func toggle_combat(group: String) -> void:
 	combat_category = "" if combat_category == group else group
@@ -484,7 +587,7 @@ func act(id: String) -> void:
 			return
 	combat_category = ""
 	if game.choose(id):
-		prefs.preview()
+		prefs.play_action(id)
 		draw_screen()
 
 func return_to_menu() -> void:

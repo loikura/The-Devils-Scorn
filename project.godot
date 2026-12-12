@@ -9,9 +9,15 @@ config/features=PackedStringArray("4.3", "GL Compatibility")
 Preferences="*res://preferences.gd"
 
 [display]
-window/size/viewport_width=900
-window/size/viewport_height=640
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/size/mode=3
+window/dpi/allow_hidpi=true
 window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+
+[gui]
+theme/custom="res://hud_theme.tres"
 
 [rendering]
 renderer/rendering_method="gl_compatibility"

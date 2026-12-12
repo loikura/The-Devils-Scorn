@@ -31,7 +31,7 @@ func press_action(journey, action: String) -> bool:
 
 func walk_to(journey, stop: String) -> void:
 	var map
-	for node in journey.box.get_children():
+	for node in journey.world.get_children():
 		if node.get_script() == journey.RoadView: map = node
 	if map == null:
 		expect(false, "Missing side-scrolling exploration view")
@@ -75,11 +75,11 @@ func verify() -> void:
 	walk_to(journey,"cart")
 	press_action(journey,"trade")
 	press_action(journey,"speak:sheriff")
-	for node in journey.box.get_children():
+	for node in journey.world.get_children():
 		if node.get_script() == journey.Surface:
 			var payload := {"board":node.get_instance_id(),"action":"badge"}
-			expect(not node._can_drop_data(Vector2(80,12),payload),"only table accepts a prop")
-			node._drop_data(Vector2(80,96),payload)
+			expect(not node._can_drop_data(node.board_transform()*Vector2(120,12),payload),"only table accepts a prop")
+			node._drop_data(node.board_transform()*Vector2(node.size.x/node.board_transform().x.x*0.5,96),payload)
 			break
 	expect(journey.game.stage == journey.Run.Stage.ROAD and journey.game.Road.KEY in journey.game.members.sheriff.items, "badge drop settles and returns to the road")
 	journey.game = journey.Run.new(42)
@@ -123,7 +123,7 @@ func verify() -> void:
 		else:
 			press_action(journey, "future")
 			var found := false
-			for label in journey.box.find_children("*", "Label", true, false):
+			for label in journey.details.find_children("*", "Label", true, false):
 				if label.text.begins_with("瓶中所见"): found = true
 			expect(found, "forecast must be readable before playing a card")
 	journey.game.finish("测试结算")

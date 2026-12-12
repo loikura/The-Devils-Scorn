@@ -8,6 +8,7 @@ var closed := {}
 
 func price(shop: String,item: String,selling := false) -> int:
 	var value: int = PRICES.get(Characters.base_item(item),preload("res://core/night_goods.gd").VALUE.get(item,10))
+	if item==preload("res://core/final_gate.gd").TOP: value = 180
 	if item.begins_with("精制·"): value += 10
 	if selling: return maxi(1,floori(value * (0.65 if shop == "dealer" else 0.45)))
 	return maxi(1,floori(value * (0.85 if shop == "dealer" else 1.0)))

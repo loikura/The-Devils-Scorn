@@ -6,6 +6,7 @@ const ACTIONS := {
 	"map":["地图","Map"], "menu":["旅途菜单","Journey menu"]
 }
 const TABS := [["操作说明","Controls"],["更改按键","Key bindings"],["画面","Display"],["声音","Audio"],["语言","Language"]]
+var shared_scroll := false
 var prefs
 var page := 0
 var capturing := ""
@@ -20,18 +21,22 @@ func _ready() -> void:
 	prefs = get_node("/root/Preferences")
 	add_theme_constant_override("separation",12)
 	heading = Label.new()
-	heading.add_theme_font_size_override("font_size",30)
+	heading.add_theme_font_size_override("font_size",21 if shared_scroll else 32)
+	heading.add_theme_color_override("font_color",Color("#efc594"))
 	add_child(heading)
 	tabs = HFlowContainer.new()
 	add_child(tabs)
-	var area := ScrollContainer.new()
-	area.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	area.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	add_child(area)
 	body = VBoxContainer.new()
 	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	body.add_theme_constant_override("separation",12)
-	area.add_child(body)
+	if shared_scroll:
+		add_child(body)
+	else:
+		var area := ScrollContainer.new()
+		area.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		area.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		add_child(area)
+		area.add_child(body)
 	hint = Label.new()
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	add_child(hint)
@@ -75,6 +80,7 @@ func build() -> void:
 	for i in TABS.size():
 		var b := button(prefs.t(TABS[i][0],TABS[i][1]), select_page.bind(i), tabs)
 		b.toggle_mode = true
+		b.custom_minimum_size=Vector2(112,34)
 		b.button_pressed = i == page
 		if i == page: b.grab_focus()
 	match page:
@@ -82,9 +88,11 @@ func build() -> void:
 			for action in ACTIONS:
 				var names: Array = ACTIONS[action]
 				label("%s    %s" % [prefs.key_text(action), prefs.t(names[0],names[1])])
+			label(prefs.t("W / S 前后移动，Q / R 或按住鼠标中键拖动可环视。","Use W / S for depth and Q / R or a middle-button drag to orbit."))
 			label(prefs.t("鼠标点地面行走，靠近地点再点击互动。桌上道具可以点按或拖放。","Click the ground to walk. Click a nearby landmark to interact. Click or drag a prop onto the table."))
 			label(prefs.t("菜单中用方向键移动焦点，回车确认，Esc 返回。查看行囊或地图不会推进旅程。","Use the arrow keys and Enter in menus. Esc goes back. Checking inventory or map does not advance the run."))
 		1:
+			label(prefs.t("固定按键　W / S 前后移动　Q / R 转动视角","Fixed controls    W / S move in depth    Q / R orbit the camera"))
 			for action in ACTIONS:
 				var row := HBoxContainer.new()
 				body.add_child(row)
@@ -151,6 +159,8 @@ func capture_input(event: InputEventKey) -> void:
 	if event.keycode == KEY_ESCAPE:
 		capturing = ""
 		hint.text = prefs.t("已取消改键。","Binding cancelled.")
+	elif event.keycode in prefs.ROAD_KEYS or event.physical_keycode in [KEY_W,KEY_S]:
+		hint.text = prefs.t("W / S 用于前后移动，Q / R 用于转动视角。请换一个键。","W / S and Q / R are reserved for movement and camera controls. Choose another key.")
 	elif event.ctrl_pressed or event.alt_pressed or event.meta_pressed or event.shift_pressed or not prefs.rebind(capturing,slot,event.keycode):
 		hint.text = prefs.t("该键已占用或保留。请换一个键，或按 Esc 取消。","Key in use or reserved. Try another key, or Esc to cancel.")
 	else:

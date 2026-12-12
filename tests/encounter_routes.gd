@@ -170,7 +170,7 @@ func pockets() -> void:
 	print("Premium items in 20,000 layouts (imp, gate, toll): ",rolls)
 
 func map_view(ui):
-	for node in ui.box.get_children():
+	for node in ui.world.get_children():
 		if node.get_script() == ui.RoadView and not node.is_queued_for_deletion(): return node
 	return null
 

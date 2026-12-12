@@ -3,7 +3,7 @@ extends RefCounted
 const Run = preload("res://core/run.gd")
 
 static func restore(record: Dictionary) -> Dictionary:
-	if record.get("version") not in [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, Run.REPLAY_VERSION, 14, 15] or typeof(record.get("seed")) != TYPE_INT or typeof(record.get("actions")) != TYPE_ARRAY:
+	if record.get("version") not in [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, Run.REPLAY_VERSION, 14, 15, Run.STORY_VERSION] or typeof(record.get("seed")) != TYPE_INT or typeof(record.get("actions")) != TYPE_ARRAY:
 		return {"error": "Invalid replay header"}
 	var item = record.get("pledge","")
 	if typeof(item) != TYPE_STRING or (item != "" and Run.Characters.slot(item) != "accessory"): return {"error":"Invalid pawn ticket"}

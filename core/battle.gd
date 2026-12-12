@@ -3,6 +3,9 @@ extends RefCounted
 const Curses = preload("res://core/curses.gd")
 const Characters = preload("res://core/characters.gd")
 const Skills = preload("res://core/combat_skills.gd")
+const Finale = preload("res://core/final_gate.gd")
+var finale := ""
+var silenced_opening := false
 var enemy_skills := {}
 var kills_by_party := {}
 var common_uses := [0,0]
@@ -214,9 +217,9 @@ func start() -> void:
 	elif cart_fight or gate_fight:
 		_new_unit("boss","走私犯" if cart_fight else "岗哨守卫",1,"sword",26)
 	else:
-		_new_unit("guard","持盾侍卫",1,"shield",18)
-		if not witness: _new_unit("archer","提灯弩手",1,"bow",16)
-		_new_unit("boss","守门首领",1,"sword" if stolen else "hook",54)
+		_new_unit("guard",Finale.follower(finale,"guard"),1,"shield",18)
+		if not witness: _new_unit("archer",Finale.follower(finale,"archer"),1,"bow",16)
+		_new_unit("boss",finale if finale!="" else "守门首领",1,"sword" if stolen else "hook",54)
 	if modern and not mirror:
 		for id in lines[1]:
 			if id == "boss" and not (creature in ["imp","toll"] or cart_fight or gate_fight or (merchant != "" and rules_version < 12)): continue
@@ -259,7 +262,7 @@ func _new_round() -> void:
 	dealer_attacks = 0
 	if units.has("archer") and units.archer.hp > 0:
 		units.boss.guard = maxi(units.boss.guard, 6)
-		journal.append("提灯弩手点灯：首领获得 6 点护盾。")
+		journal.append(str(units.archer.name)+"点灯：首领获得 6 点护盾。")
 	var first := living(0)
 	var second := living(1)
 	# Stable ties use ally 1, enemy 1, ally 2, enemy 2, ...
@@ -306,6 +309,10 @@ func _next_actor() -> void:
 			journal.append("%s花 2 点行动取回了武器。" % unit.name)
 		if round_no == 1 and unit.side == 0 and "怠惰" in roster[turn].get("burdens", []):
 			ap -= 1
+		# A frontliner can owe one borrowed point and spend the other two on disarm.
+		if rules_version >= 16 and unit.side == 0 and ap <= 0:
+			journal.append("%s用完了本次行动点。" % unit.name)
+			continue
 		if unit.side == 0: return
 		_enemy_turn()
 
@@ -326,6 +333,9 @@ func _finished() -> bool:
 	return true
 
 func _enemy_turn() -> void:
+	if turn=="boss" and finale!="":
+		Finale.take_turn(self)
+		return
 	var actor: Dictionary = units[turn]
 	var range_id: String = WEAPONS[actor.weapon][1]
 	while ap > 0 and phase == Phase.ACTIVE and actor.hp > 0:
@@ -417,6 +427,7 @@ func _hit(target: String, damage: int) -> void:
 			_apply_damage(victim, _weapon_power())
 
 func _apply_damage(victim: Dictionary, damage: int) -> int:
+	if finale==Finale.DREAMER and damage in [1,2]: damage *= 3
 	if afflicted(turn,"暴怒"): damage *= 2
 	if victim.get("wrath",false): damage *= 2
 	if mirror and units[turn].side == 1:
@@ -427,6 +438,9 @@ func _apply_damage(victim: Dictionary, damage: int) -> int:
 	var absorbed := mini(victim.guard, damage)
 	victim.guard -= absorbed
 	var lost := mini(victim.hp, damage - absorbed)
+	if victim.hp > 0 and lost == victim.hp and victim.erase("paper_groom"):
+		lost -= 1
+		journal.append("纸新郎替%s受了这一下，只剩一地白纸。" % victim.name)
 	victim.hp -= lost
 	journal.append("%s → %s　−%d 生命" % [units[turn].name, victim.name, lost])
 	return lost
@@ -850,7 +864,11 @@ func summary() -> String:
 		if creature == "bell_warden": return "驿道收钟人 · %d 生命。钟声打全队，每次行动的第五响额外 +6。缴械能截断连响。" % enemy_health(44)
 		if creature != "": return "%s · %d 生命。" % [Creatures.ENEMIES[creature][0],enemy_health(Creatures.ENEMIES[creature][2])]
 		if trial: return "先判官 · %d 生命。每轮公布一条禁令，违令者在先判官行动时受 4 点伤害。首轮%s。" % [enemy_health(30),"禁令已撤销" if first_decree_void else "禁止防御"]
-		if witness: return "证人调走提灯弩手。敌阵为持盾侍卫、守门首领，本战没有灯盾。"
+		if finale!="":
+			var extra := "首轮招牌技已封。" if silenced_opening else "弩手已离场。" if witness else "已夺钩，取消追击。" if stolen else ""
+			if stolen and finale==Finale.BORROWER: extra = "已夺钩，首轮无法借胆。"
+			return "%s · %d 生命。%s%s" % [finale,enemy_health(54),Finale.STRANGERS[finale].skill,extra]
+		if witness: return "证人调走%s。敌阵为%s、%s，本战没有灯盾。" % [Finale.follower(finale,"archer"),Finale.follower(finale,"guard"),"守门首领" if finale=="" else finale]
 		if mirror:
 			var tell := " 首轮看穿「%s」：对位镜像可预支 1 点抢攻一次。被看穿者再重复会落空。%s" % [prediction,break_read_hint()] if prediction != "" else ""
 			return "镜像队伍复制我方开场阵容、技能和配饰，造成 1.2 倍伤害。须击败全队。"+tell
@@ -876,6 +894,8 @@ func summary() -> String:
 			var status := ""
 			if u.has("disarmed"): status += "［缴械］"
 			if u.has("framed"): status += "［栽赃］"
+			if u.has("paper_groom"): status += "［纸替身］"
+			if u.has("borrowed_ap"): status += "［下次 −1 点］"
 			if wanted == id: status += "［通缉］"
 			tokens.append("%s %d/%d 血 · %d 盾%s" % [u.name,u.hp,u.max_hp,u.guard,status])
 		rows.append(("我方　" if side == 0 else "敌方　") + " → ".join(tokens))
