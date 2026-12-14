@@ -64,35 +64,65 @@ class CategorySeal extends Control:
 
 class RouteStrip extends Control:
 	var stamps := []
-	var here := 0.0
+	var here := Vector2.ZERO
 	var reach := 0.0
+	var trail
 
 	func _notification(what: int) -> void:
 		if what == NOTIFICATION_RESIZED: queue_redraw()
 
+	func project(p: Vector2) -> Vector2:
+		var progress := inverse_lerp(30.,trail.spine[-1].x,p.x)
+		var x := lerpf(15.,size.x-15.,progress)
+		return Vector2(x, size.y*.5+p.y*(size.y-45.)/580.)
+
+	func draw_labels(row: Array, upper: bool) -> void:
+		if row.is_empty(): return
+		# Track real map positions. Move labels sideways only when two
+		# neighbours would otherwise overlap near a narrow checkpoint.
+		var right := size.x
+		var cap := minf(205.,size.x/row.size())
+		for i in range(row.size()-1,-1,-1):
+			var stamp: Dictionary = row[i]
+			var label: Label = stamp.label
+			var natural := ThemeDB.fallback_font.get_string_size(label.text,HORIZONTAL_ALIGNMENT_LEFT,-1,15).x + 18.
+			label.size = Vector2(minf(cap,natural),label.get_combined_minimum_size().y)
+			label.position.x = minf(right-label.size.x,project(stamp.point).x-label.size.x*.5)
+			right = label.position.x
+		var left := 0.
+		for stamp in row:
+			var label: Label = stamp.label
+			label.position.x = roundf(maxf(left,label.position.x))
+			left = label.position.x+label.size.x
+			label.position.y = 0. if upper else size.y-label.size.y
+			var pin := Vector2(label.position.x+.5*label.size.x,label.size.y if upper else label.position.y)
+			draw_line(project(stamp.point),pin,Color(stamp.tone,.55),1.,true)
+
 	func _draw() -> void:
 		if stamps.is_empty(): return
-		# Keep the printed stops evenly spaced. Interpolate the party between its two neighbours.
-		var pitch := size.x / float(stamps.size())
-		var y := roundf(size.y*.5)
-		var unlocked_x := clampf((reach+.5)*pitch,0.,size.x)
-		draw_line(Vector2(0,y),Vector2(size.x,y),FADE,2.)
-		draw_line(Vector2(0,y),Vector2(unlocked_x,y),GOLD,1.5,true)
-		for i in stamps.size():
-			var entry: Dictionary = stamps[i]
-			var x := roundf((i+.5)*pitch)
-			var above := i%2 == 0
-			var tone: Color = entry.tone
-			var spot := Vector2(x,y)
-			draw_line(spot,spot+Vector2(0,-10 if above else 10),tone,1.0,true)
+		for edge in trail.segments:
+			var a: Vector2 = edge[0]
+			var b: Vector2 = edge[1]
+			var start := project(a)
+			var end := project(b)
+			draw_line(start,end,Color("786065"),1.8,true)
+			if a.x>=reach: continue
+			if b.x>reach: end = start.lerp(end,inverse_lerp(a.x,b.x,reach))
+			draw_line(start,end,Color("cea56e"),2.,true)
+		var upper := []
+		var lower := []
+		for stamp in stamps:
+			if stamp.point.y<0.: upper.append(stamp)
+			else: lower.append(stamp)
+		draw_labels(upper,true)
+		draw_labels(lower,false)
+		for entry in stamps:
+			var spot := project(entry.point)
 			var r := 4.5 if entry.current else 3.5
 			var mark := PackedVector2Array([spot+Vector2(0,-r),spot+Vector2(r,0),spot+Vector2(0,r),spot+Vector2(-r,0)])
-			draw_colored_polygon(mark,tone)
-			var label: VBoxContainer = entry.label
-			var width := minf(pitch if i==0 or i==stamps.size()-1 else pitch*1.94,208)
-			label.size = Vector2(width,label.get_combined_minimum_size().y)
-			label.position = Vector2(roundf(clampf(x-width*.5,0,size.x-width)),y-label.size.y-8 if above else y+8)
-		var cursor := Vector2(clampf((here+.5)*pitch,8,size.x-8),y)
+			draw_circle(spot,r+1.5,Color("291e29"))
+			draw_colored_polygon(mark,entry.tone)
+		var cursor := project(here)
 		draw_circle(cursor,7,Color("#261d29"),true,-1,true)
 		draw_circle(cursor,6,GOLD,false,1.4,true)
 		draw_circle(cursor,3.6,Color("#da6251"),true,-1,true)
@@ -414,16 +444,6 @@ func stop_status(road, stop: String, fork: bool) -> String:
 	if road.patience.get(stop,-1)==0: return prefs.t("已收桌","Table closed")
 	return prefs.t("可前往","Accessible")
 
-func route_index(road, stops: Array, position_x: float) -> float:
-	var last := 0.
-	for index in stops.size():
-		var next: float = road.STOPS[stops[index]]
-		if position_x<=next:
-			var previous := index-1.0 if index>0 else -.5
-			return lerpf(previous,index,inverse_lerp(last,next,position_x))
-		last = next
-	return stops.size()-.5
-
 func show_map() -> void:
 	if not game.road:
 		line(self,prefs.t("此旅程没有驿道记录。","No road is recorded for this run."))
@@ -436,12 +456,15 @@ func show_map() -> void:
 	if game.chapters and prefs.language == "en":
 		var number: String = "Final chapter" if game.chapters.final_chapter() else "Chapter %d" % game.chapters.visited.size()
 		heading = number+"    "+prefs.word(game.road.chapter)
-	if fork: heading = prefs.t("岔路 · 沿路向东即可离开","Fork · Follow the road east to leave")
+	if fork: heading = prefs.t("岔路","Fork")
 	var nearby: String = road.nearby()
-	compact(self,heading,GOLD,15)
+	var legend: String = prefs.t("　　红点是队伍，点亮色地名可前往。","    Red marks the party. Click a lit stop to travel.")
+	if road.limit() < road.trail.spine[-1].x: legend += prefs.t("　灰线为未通路段。","    Grey · Road locked")
+	compact(self,heading+legend,GOLD,15)
 	var strip := RouteStrip.new()
-	strip.here = route_index(road,stops,road.x)
-	strip.reach = route_index(road,stops,road.limit())
+	strip.trail = road.trail
+	strip.here = road.world_point()
+	strip.reach = road.limit()
 	strip.custom_minimum_size.y = 87
 	strip.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_child(strip)
@@ -450,23 +473,18 @@ func show_map() -> void:
 		var status := stop_status(road,stop,fork)
 		var locked: bool = road.STOPS[stop]>road.limit()
 		var tone := GOLD if current else (ASH if locked else LICHEN if road.accessible(stop) else BONE)
-		var stamp := column(strip)
-		stamp.add_theme_constant_override("separation",-2)
-		var name_label := compact(stamp,prefs.word(road.stop_name(stop)),tone,15)
+		var name_label := compact(strip,prefs.word(road.stop_name(stop)),tone,15)
 		name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		var subtitle := compact(stamp,prefs.t("队伍在此","Party here") if current else status,GOLD if current else ASH,13)
-		subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		subtitle.tooltip_text = status
+		name_label.tooltip_text = name_label.text + " · " + status
 		if game.stage in [game.Stage.ROAD,game.Stage.FORK] and road.accessible(stop):
 			var select_stop := func(event: InputEvent):
 				if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
 					get_viewport().set_input_as_handled()
 					destination_picked.emit(stop)
-			for tag in [name_label,subtitle]:
-				tag.mouse_filter=Control.MOUSE_FILTER_STOP
-				tag.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
-				tag.tooltip_text=prefs.t("走向","Walk to ")+prefs.word(road.stop_name(stop))
-				tag.gui_input.connect(select_stop)
-				tag.mouse_entered.connect(func(): name_label.add_theme_color_override("font_color",Color("#fff1ce")))
-				tag.mouse_exited.connect(func(): name_label.add_theme_color_override("font_color",tone))
-		strip.stamps.append({"label":stamp,"tone":tone,"current":current})
+			name_label.mouse_filter = Control.MOUSE_FILTER_STOP
+			name_label.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+			name_label.tooltip_text = prefs.t("走向","Walk to ")+prefs.word(road.stop_name(stop))+" · "+status
+			name_label.gui_input.connect(select_stop)
+			name_label.mouse_entered.connect(func(): name_label.add_theme_color_override("font_color",Color("#fff1ce")))
+			name_label.mouse_exited.connect(func(): name_label.add_theme_color_override("font_color",tone))
+		strip.stamps.append({"point":road.site(stop),"label":name_label,"tone":tone,"current":current})

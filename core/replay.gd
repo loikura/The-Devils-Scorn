@@ -37,4 +37,15 @@ static func restore(record: Dictionary) -> Dictionary:
 			var value = record.get(property,0.)
 			if typeof(value) not in [TYPE_FLOAT,TYPE_INT] or not is_finite(value): return {"error":"Invalid camera position"}
 			area.set(property,clampf(value,-2.,2.) if property == "depth" else wrapf(value,-PI,PI))
+		# A legacy road had 120 units of free depth on each side. Preserve its
+		# exact X (and therefore every checkpoint) but keep old off-lane
+		# positions inside the new geometry when a record is restored.
+		var point: Vector2 = area.world_point()
+		if point.distance_to(area.trail.closest(point))>area.Trail.RADIUS+.01:
+			var y: float = area.trail.center(area.x)
+			for edge in area.trail.segments:
+				if area.x < edge[0].x or area.x > edge[1].x: continue
+				var z: float = lerpf(edge[0].y,edge[1].y,inverse_lerp(edge[0].x,edge[1].x,area.x))
+				if absf(z-point.y)<absf(y-point.y): y = z
+			area.set_point(Vector2(area.x,y))
 	return {"run": game}

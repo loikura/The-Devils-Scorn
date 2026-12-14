@@ -29,6 +29,7 @@ func photograph(chapter:String,mode:String,x:=0.,angle:=0.) -> void:
 	var walking := mode in ["road","fork"]
 	if walking:
 		var stops: Dictionary = Fork.STOPS if mode=="fork" else Road.STOPS
+		var net = Road.Trail.for_region(chapter,mode=="fork")
 		for id in stops:
 			if id=="post" and chapter!="借火驿道": continue
 			if id=="court" and chapter!="昨日法庭": continue
@@ -36,7 +37,8 @@ func photograph(chapter:String,mode:String,x:=0.,angle:=0.) -> void:
 			if id=="altar": continue
 			var prop := Story.landmark(id,chapter)
 			check(prop.get_child_count()>0,context+" has empty landmark "+id)
-			prop.position.x = stops[id]*.036
+			prop.position.x = stops[id]*Road.Trail.STEP
+			prop.position.z = net.addresses[id].y*Road.Trail.STEP+net.offsets[id]-(5.74 if id in Road.Trail.NEAR else -6.27)
 			test.add_child(prop)
 	var camera := Camera3D.new()
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL

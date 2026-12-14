@@ -3,7 +3,7 @@ extends Control
 const JOURNEY := preload("res://Main.tscn")
 const Panels := preload("res://game_panels.gd")
 const Mark := preload("res://title_mark.gd")
-const PORTRAIT := "res://assets/soft/zack.png"
+const PORTRAIT := "res://assets/title/zack.png"
 const LETTERING := "res://assets/title/title-brush.ttf"
 
 var panels
@@ -19,11 +19,11 @@ func _ready() -> void:
 		$Zack.texture = ImageTexture.create_from_image(illustration)
 		$Zack.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	brush.data = FileAccess.get_file_as_bytes(LETTERING)
-	$Menu/Title.add_theme_color_override("font_color",Color("#ffe2ae"))
-	$Menu/Title.add_theme_color_override("font_outline_color",Color("#2c121a"))
-	$Menu/Title.add_theme_color_override("font_shadow_color",Color("#51071f"))
-	$Menu/Title.add_theme_constant_override("outline_size",6)
-	$Menu/Title.add_theme_constant_override("shadow_offset_y",4)
+	$Menu/Title.add_theme_color_override("font_color",Color("#f1dcba"))
+	$Menu/Title.add_theme_color_override("font_outline_color",Color("#170d0b"))
+	$Menu/Title.add_theme_color_override("font_shadow_color",Color("#6e1119"))
+	$Menu/Title.add_theme_constant_override("outline_size",3)
+	$Menu/Title.add_theme_constant_override("shadow_offset_y",3)
 	for button in $Menu.get_children():
 		if not button is Button: continue
 		button.custom_minimum_size = Vector2(306, 54)
@@ -62,7 +62,7 @@ func layout_title() -> void:
 	$Zack.position = Vector2(roundf((size.x - $Zack.size.x) * 0.5), 0)
 	var menu: VBoxContainer = $Menu
 	menu.size = menu.get_combined_minimum_size()
-	var top := minf(maxf(size.y * 0.5, $Zack.size.y * 0.427), size.y - menu.size.y - 20.0)
+	var top := minf(maxf(size.y * 0.485, $Zack.size.y * 0.438), size.y - menu.size.y - 20.0)
 	menu.position = Vector2(roundf((size.x - menu.size.x) * 0.5), roundf(top))
 
 func refresh_text() -> void:
@@ -72,7 +72,7 @@ func refresh_text() -> void:
 	for entry in $Menu.get_children():
 		entry.add_theme_font_override("font",ThemeDB.fallback_font if en else brush)
 		entry.add_theme_font_size_override("font_size",26 if en else 34)
-	$Menu/Title.add_theme_font_size_override("font_size",49 if en else 74)
+	$Menu/Title.add_theme_font_size_override("font_size",48 if en else 74)
 	$Menu/StartGame.text = prefs.word("开始游戏")
 	$Menu/Tutorial.text = prefs.t("新手引导", "Tutorial")
 	$Menu/Settings.text = prefs.word("设置")

@@ -2,7 +2,7 @@
 
 [ext_resource type="Script" path="res://start.gd" id="1"]
 [ext_resource type="Shader" path="res://title_light.gdshader" id="2"]
-[ext_resource type="Script" path="res://title_button.gd" id="3"]
+[ext_resource type="Script" path="res://title_choice.gd" id="3"]
 
 [sub_resource type="ShaderMaterial" id="Storm"]
 resource_local_to_scene = true

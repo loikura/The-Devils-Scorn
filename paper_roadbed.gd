@@ -2,102 +2,139 @@ extends RefCounted
 const Clay = preload("res://paper_kiln.gd")
 const Town = preload("res://paper_town.gd")
 const Show = preload("res://paper_apparitions.gd")
-const C = ["b27b4f","91624a","73636a","a68067"]
-const EARTH = ["d6b284","ebca9b","e4c492","caa173"]
+const Trail = preload("res://core/trail.gd")
+static var fields := {}
+
+# Rasterize just the local area of each 3D road segment once per chapter.
+# One linear sample replaces a per-fragment loop over the whole network.
+static func field(chapter: String,length: float) -> Texture2D:
+	var key := chapter if length>40. else "fork"
+	if fields.has(key): return fields[key]
+	var net = Trail.for_region(chapter,length<40.)
+	var scale := 5.
+	var width := int((length+26.)*scale)
+	var height := 200
+	var data := PackedByteArray()
+	data.resize(width*height)
+	data.fill(255)
+	var origin := Vector2(13.,20.)*scale-Vector2(.5,.5)
+	var radius := 5.*scale
+	for edge in net.segments:
+		var a: Vector2 = edge[0]*Trail.STEP*scale + origin
+		var b: Vector2 = edge[1]*Trail.STEP*scale + origin
+		var lo := a.min(b)-Vector2.ONE*radius
+		var hi := a.max(b)+Vector2.ONE*radius
+		for y in range(maxi(floori(lo.y),0),mini(ceili(hi.y)+1,height)):
+			var row := y*width
+			for x in range(maxi(floori(lo.x),0),mini(ceili(hi.x)+1,width)):
+				var p := Vector2(x,y)
+				var d := p.distance_to(Geometry2D.get_closest_point_to_segment(p,a,b))
+				data[row+x] = mini(data[row+x],roundi(d*255./radius))
+	var image := Image.create_from_data(width,height,false,Image.FORMAT_L8,data)
+	fields[key] = ImageTexture.create_from_image(image)
+	return fields[key]
 
 static func make(m:Clay,host:Node3D,pal:Array,length:float,chapter:String) -> void:
-	var tone := Color(pal[4])
-	var lawn := Color(pal[5])
-	m.box(length*.5,-.676,0,length+14,1.27,17.69,pal[5])
-	for edge in [-5.5,length+5.5]:
-		m.drum(edge,-.729,0,14.12,1.36,17.73,pal[5],1.,22)
+	var net = Trail.for_region(chapter,length<40.)
+	var earth := Color(pal[5])
+	var paving := Color(pal[4])
+	m.box(length*.5,-.675,0,length+13.,1.27,32.5,pal[5])
+	m.etching = chapter=="明日总装厂"
+	for end in [-5.5,length+5.5]:
+		m.drum(end,-.715,0,12.,1.35,32.7,pal[5],1.,20)
 		for side in [-1.,1.]:
-			m.shade(edge+.38,side*4.814-.167,3.47,2.12,.31)
-			m.save(Vector3(edge,0,side*4.814),.92,side*.57)
+			m.save(Vector3(end,0,side*4.85),.86,side*.57)
 			watchtower(m,chapter)
 			m.restore()
-	m.etching = chapter=="明日总装厂"
 	m.flush(host,"Causeway")
 	for i in range(-4,int(length*.5)+5):
 		var x := float(i)*2.
-		for sign_z in [-1.,1.]:
-			var edge: float = sign_z*(8.89+sin(i*.57+sign_z)*.58)
-			m.drum(x,-.61,edge,3.63,1.17,m.r(2.9,4.34),pal[5],.88,9)
-			m.drum(x,-.86,edge+sign_z*.54,2.74,1.27,m.r(3.51,4.04),m.pick(C),.81,8)
-			m.drum(x,-.838,edge+sign_z*.3,4.88,.064,m.r(5.21,6.),Color(pal[2]).lightened(.22).to_html(false),1.,12)
-			var chip := tone.lightened(m.r(.05,.20)).to_html()
-			if i%5 in [0,1,3]:
-				m.drum(x,.016,sign_z*m.r(3.62,4.17),m.r(.4,1.2),.104,.493,chip,.76,7)
-			for k in 3:
-				var p := Vector3(x+m.r(-1,1),.009,m.r(2.88,4.33)*sign_z)
-				var color := tone.darkened(m.r(-.06,.10)).to_html()
-				m.drum(p.x,p.y,p.z,m.r(.24,.84),.012,m.r(.17,.38),color,1.,6)
-			if i%4 in [1,2] and sign_z>0:
-				m.box(x,.41,sign_z*4.98,.15,.85,.16,Town.WOOD,m.r(-.086,.086))
-				m.box(x,.842,sign_z*4.98,.18,.07,.185,Town.WALL)
-				if i%4==1:
-					for h in [.32,.63]:
-						m.box(x+1.,h,sign_z*4.98,2.,.126,.082,Town.WOOD,m.r(-.045,.045))
-			if i%7==(3 if sign_z>0 else 0):
-				Town.lamp(m,x,0,sign_z*4.78,1.64)
-				if not m.etching: m.shade(x,sign_z*4.78,3.9,2.81,.47,.0,true)
-				m.shade(x+.62,sign_z*4.78-.29,1.81,.266,.25)
-			var cluster := Vector3(x+m.r(-.74,.74),.08,sign_z*m.r(6.76,9.07))
-			m.shade(cluster.x+.73,cluster.z-.19,2.89,1.67,.284)
-			for j in 3:
-				var w := m.r(.64,1.48)
-				m.ball(cluster.x+j*.52,w*.19,cluster.z+m.r(-.46,.46),w,w*.79,w,lawn.darkened(m.r(-.2,.31)).to_html(),0.,7)
-				if (i+j)%3==0:
-					for k in 5:
-						m.ball(cluster.x+j*.52+m.r(-.31,.31),w*.528,cluster.z+m.r(-.13,.55),.16,.18,.17,[Town.SILK,Town.SUN,Town.MELON][i%3],0.,5)
-			if i%4==0 and not (i==0 and sign_z<0):
-				var xx := x+m.r(-1.26,1.16)
-				if i==4 and sign_z>0: xx=11.16
-				m.shade(xx+.76,edge*.849,3.43,1.745,.327)
-				m.save(Vector3(xx,.0,edge*.914),m.r(.63,1.27),m.r(-2.,2.))
-				tree(m,pal[5],chapter=="预葬墓园")
-				m.restore()
-			for j in 3:
-				var a := Vector3(x+m.r(-.85,.85),.02,sign_z*m.r(4.96,5.32))
-				var y := m.r(.09,.231)
-				m.tri(a-Vector3(.062,0,0),a+Vector3(.041,0,0),a+Vector3(m.r(-.17,.18),y,.074),lawn.darkened(.24).to_html())
-				if j==0: m.ball(a.x,y,a.z,.114,.108,.119,m.pick([Town.SUN,Town.SILK,Town.MELON]),0.,5)
-		if i%6==0: m.flush(host,"Coast"+str(i))
-	m.flush(host,"OuterCliffs")
-	verge(m,host,length,lawn,chapter)
-	for i in 38:
-		var x := m.r(-3,length+3.)
 		for side in [-1.,1.]:
-			var z: float = side*m.r(11.4,19.4)
-			m.ball(x,-.94,z,m.r(.31,1.56),m.r(.42,1.39),1.2,m.pick(C),0.,7)
-	m.flush(host,"Reef")
+			var edge: float = side*(15.99+sin(i*.57+side)*.58)
+			m.drum(x,-.61,edge,3.83,1.17,m.r(2.9,4.34),pal[5],.88,9)
+			m.drum(x,-.86,edge+side*.54,2.74,1.27,m.r(3.51,4.04),earth.lightened(.095).to_html(),.81,8)
+	m.flush(host,"OuterCliffs")
+	# Low roadside furniture is deliberately sparse. The inked silhouettes
+	# around each bend are built independently by the chapter's atmosphere.
+	var n := 0
+	var lamps := []
+	for edge in net.segments:
+		var a: Vector2 = edge[0]*Trail.STEP
+		var b: Vector2 = edge[1]*Trail.STEP
+		var normal := a.direction_to(b).orthogonal()
+		var count := ceili(a.distance_to(b)*.78)
+		for i in count:
+			n += 1
+			var center := a.lerp(b,(i+.51)/count)
+			for sign_z in [-1.,1.]:
+				var p: Vector2 = center+normal*sign_z*m.r(2.28,2.73)
+				if net.clearance(p.x,p.y)<2.08: continue
+				var hue := paving.darkened(m.r(.04,.27)).to_html()
+				for k in 2:
+					m.drum(p.x+m.r(-.33,.33),.014,p.y+m.r(-.23,.23),m.r(.16,.52),m.r(.041,.128),m.r(.1,.39),hue,.73,6)
+				var outlying: Vector2 = center+normal*sign_z*3.4
+				if net.clearance(outlying.x,outlying.y)<3.13 or not net.clear_of_sites(outlying.x,outlying.y,1.6): continue
+				if n%11==0 and not lamps.any(func(at): return outlying.distance_to(at)<6.):
+					var last_lamp := outlying
+					lamps.append(last_lamp)
+					Town.lamp(m,last_lamp.x,0,last_lamp.y,1.34)
+					m.shade(last_lamp.x+.32,last_lamp.y-.13,1.86,.44,.31)
+					if not m.etching: m.shade(last_lamp.x,last_lamp.y,4.8,3.8,.43,.0,true)
+				elif n%3==0:
+					m.shade(outlying.x+.27,outlying.y-.12,2.1,1.2,.33)
+					for k in 3:
+						var w := m.r(.4,.85)
+						m.ball(outlying.x+.2*k,w*.16,outlying.y+m.r(-.28,.28),w,w*.79,w,earth.lightened(m.r(.01,.09)).to_html(),0.,6)
+		if n>42:
+			m.flush(host,"Verge")
+			n = 0
+	m.flush(host,"Berm")
 	for i in (3 if length>40 else 1):
-		var at_x := .53+i*39.
-		var scale_ := .84 if chapter=="借火驿道" else .997
-		m.save(Vector3(at_x,.0,-9.456),scale_,.14 if i%2 else -.122)
-		m.drum(.0,-.569,0.,5.,1.08,4.,lawn.lightened(.055).to_html(),.874,14)
+		var at_x := .84+i*39.
+		var z := -9.45
+		while z > -15. and (net.clearance(at_x,z)<6. or not net.clear_of_sites(at_x,z,4.)): z -= .85
+		m.save(Vector3(at_x,.0,z),.84 if chapter=="借火驿道" else .997,.14 if i%2 else -.122)
+		m.drum(.0,-.569,0.,5.,1.08,4.,earth.lightened(.055).to_html(),.874,14)
 		Show.landmark(m,chapter)
 		m.restore()
 		m.flush(host,"Horizon"+str(i))
-	# Far-shore silhouettes remain visible when the orbit swings around the player.
-	for i in (6 if length>40 else 3):
-		var at := Vector3(4.28+i*14.4,-.24,14.215 if i%2==0 else -13.26)
-		m.save(at,m.r(.68,1.07),m.r(-.42,.46))
-		m.drum(0,-.41,0,6.6,1.03,4.68,lawn.darkened(.12).to_html(),.82,10)
-		m.ball(1.58,.037,0,2.265,.936,2.24,pal[5],0.,8)
-		if chapter=="预葬墓园": grave(m)
-		elif chapter=="第零行":
-			for j in 7: m.box(j*.5-1.5,.249,0,.239,m.r(1.,4.),.268,"326b79")
-		elif i%3==2: Town.house(m,m.pick([Town.SEA,Town.WALL,Town.SILK]),Town.RED)
-		else: Town.tower(m,Town.SILK,m.pick([Town.RED,Town.TEAL,Town.SLATE]))
-		m.restore()
-		m.flush(host,"Island"+str(i))
-	for i in int(length*1.5):
-		m.ball(m.r(-2,length+2.),m.r(.2,1.15),m.r(4.9,8.5)*(-1. if i%2 else 1.),.081,.081,.081,pal[3],0.,5)
-	m.flush(host,"Fireflies",2)
+	# No flowers or holiday bunting. Rain-swept reeds break the stone edge.
+	if chapter in ["明日总装厂","第零行"]: return
+	for edge in net.segments:
+		var a: Vector2 = edge[0]*Trail.STEP
+		var b: Vector2 = edge[1]*Trail.STEP
+		var normal := a.direction_to(b).orthogonal()
+		for i in ceili(a.distance_to(b)):
+			var root := a.lerp(b,m.r(.06,.94))+normal*m.r(2.38,4.03)*(-1. if i%2 else 1.)
+			if net.clearance(root.x,root.y)<2.28: continue
+			var color := earth.lightened(m.r(.07,.23)).to_html()
+			for blade in 6:
+				var p := Vector3(root.x+m.r(-.22,.22),.005,root.y+m.r(-.21,.21))
+				var tip := Vector3(m.r(-.191,.191),m.r(.14,.5),m.r(-.167,.17))
+				var right := Vector3(.051,0,.063).rotated(Vector3.UP,blade*1.937)
+				m.tri(p-right,p+right,p+tip,color if blade%2 else earth.lightened(.04).to_html())
+	m.flush(host,"Rushes",3)
 
 static func watchtower(m:Clay,chapter:String) -> void:
 	match chapter:
+		"昨日法庭":
+			# A brass plumb weight trapped in a split obelisk.
+			for y in [0.,.29]:
+				m.box(0,y+.147,0,2.27-y*1.6,.294,1.9-y*1.38,"473644")
+			m.box(0,.62,0,1.84,.082,1.39,"c38c55")
+			for sign_x in [-1.,1.]:
+				var x: float = sign_x*.66
+				m.box(x,2.06,0,.364,2.86,.774,"614d59")
+				m.box(x,2.03,.393,.104,2.62,.059,"b68a59")
+				m.box(x,3.467,0,.578,.21,.978,"332535")
+				m.drum(x,3.974,0,.811,.91,.811,"c19365",.03,4)
+			m.box(0,3.09,0,1.22,.166,.562,"43303a")
+			m.bar(Vector3(0,3.01,0),Vector3(0,2.23,0),.037,Town.GOLD)
+			m.arc(0,2.23,0,.186,.194,.056,Town.GOLD)
+			m.drum(0,1.81,0,.934,.58,.934,"b2713c",.42,12)
+			m.drum(0,1.574,0,1.03,.157,1.03,"ffbf68",.91,12)
+			m.drum(0,1.328,0,.036,.382,.036,"ac6634",26.,12)
+			m.shade(.2,-.13,3.8,2.9,.5)
 		"第零行":
 			for i in 3:
 				m.box((i-1)*.62,1.24,0,.526,4.78 if i==1 else 2.93,.78,"152534")
@@ -124,33 +161,11 @@ static func watchtower(m:Clay,chapter:String) -> void:
 		"身后戏院":
 			Town.tower(m,"873a52",Town.INK)
 			m.arc(.0,2.51,1.166,.34,.557,.056,Town.GOLD)
-		_: Town.tower(m,Town.WALL,Town.RED)
-
-static func verge(m:Clay,host:Node3D,length:float,lawn:Color,chapter:String) -> void:
-	# Separate soft herbs and heads from the stonework so they can sway with the breeze.
-	for i in range(-3,int(length)+5):
-		for side in [-1.,1.]:
-			var x := i+m.r(-.81,.81)
-			var z:float = side*m.r(3.58,6.77)-.49*sin(x*.398)-.28*sin(x*.956+1.4)
-			var dry := chapter in ["预葬墓园","身后戏院","照常镇"] or (i%6==0)
-			var tone := m.pick(["c59359","f5c986","e49c50"]) if dry else lawn.lightened(m.r(.09,.37)).to_html()
-			m.shade(x+.083,z,.91,.623,.238)
-			for blade in 7:
-				var p := Vector3(x+m.r(-.28,.28),.004,z+m.r(-.19,.19))
-				var tip := Vector3(m.r(-.191,.191),m.r(.129,.498),m.r(-.148,.148))
-				var right := Vector3(.055,0,.071).rotated(Vector3.UP,blade*1.937)
-				m.tri(p-right,p+right,p+tip,tone if blade%2 else lawn.darkened(.19).to_html())
-			if i%3==1:
-				var dye := m.pick([Town.MELON,Town.SILK,Town.SUN,"fffad0"])
-				for j in 3:
-					var p := Vector3(x+m.r(-.375,.375),m.r(.26,.54),z+m.r(-.28,.28))
-					m.bar(p,p-Vector3(.098,p.y,.0),.017,"59784d",4)
-					for k in 4:
-						var petal := p+Vector3(cos(k*PI*.5),sin(k*PI*.5),.0)*.067
-						m.ball(petal.x,petal.y,petal.z,.132,.122,.138,dye,.0,5)
-					m.ball(p.x,p.y,p.z+.066,.101,.089,.11,Town.GOLD,.0,5)
-		if i%12==0: m.flush(host,"Wildflower"+str(i),3)
-	m.flush(host,"Grass",3)
+		_:
+			m.box(0,1.65,0,1.58,3.3,1.4,"3e3740")
+			m.box(0,3.3,0,1.86,.31,1.73,"655254")
+			m.drum(0,3.88,0,1.95,1.24,1.96,"332d35",.05,4)
+			for i in 3: m.box(i*.38-.38,2.43,.711,.17,.61,.043,"c28456")
 
 static func tree(m:Clay,tone:String,dry:=false) -> void:
 	var color := Color(tone)
@@ -168,16 +183,16 @@ static func tree(m:Clay,tone:String,dry:=false) -> void:
 
 static func arch(m:Clay) -> void:
 	for side in [-1.,1.]:
-		m.box(side*1.21,1.17,0,.51,2.34,.65,Town.WALL)
+		m.box(side*1.21,1.17,0,.51,2.34,.65,"797380")
 		m.box(side*1.21,.26,0,.72,.56,.86,Town.SLATE)
 		m.box(side*1.21,2.33,0,.74,.19,.92,Town.WOOD)
-		m.drum(side*1.21,2.82,0,1.16,.87,1.16,Town.RED,0.,4)
+		m.drum(side*1.21,2.82,0,1.16,.87,1.16,"672e36",0.,4)
 		m.ball(side*1.21,3.24,0,.19,.19,.19,Town.GOLD)
 	for i in 11:
 		var a := (i+.5)*PI/11.
-		m.box(cos(a)*1.19,1.94+.83*sin(a),0,.35,.439,.54,Town.SILK if i%2 else Town.WALL,a-PI*.5)
+		m.box(cos(a)*1.19,1.94+.83*sin(a),0,.35,.439,.54,"aaa39a" if i%2 else "93867d",a-PI*.5)
 	m.box(0,1.19,-.09,1.78,2.41,.18,Town.PINE)
-	for i in 7: m.box(-.72+i*.24,1.19,.02,.217,2.35,.063,Town.TEAL)
+	for i in 7: m.box(-.72+i*.24,1.19,.02,.217,2.35,.063,"35545a")
 	for y in [.46,1.7]: m.box(0,y,.063,1.9,.127,.085,Town.WOOD)
 	Town.dial(m,0,2.72,.29,.411,true)
 
@@ -187,11 +202,92 @@ static func stall(m:Clay,color:String) -> void:
 	for side in [-1,1]: m.box(side*1.03,1.07,0,.111,2.1,.122,Town.WOOD)
 	for i in 9:
 		var x := (i-4)*.281
-		var c := color if i%2==0 else Town.SILK
+		var c := color if i%2==0 else "956b56"
 		m.box(x,2.08,0,.281,.107,2.24,c,0.,0.,.17)
 		m.ball(x,1.885,1.09,.282,.325,.12,c)
-		m.drum(x,.84,m.r(-.18,.35),.174,.348,.163,m.pick([Town.TEAL,Town.RED,Town.SUN]),.81,7)
+		m.drum(x,.84,m.r(-.18,.35),.174,.348,.163,m.pick(["336266","9f4945","dca45e"]),.81,7)
 	for side in [-1,1]: m.coin(side*.82,.311,.791,.74,.74,.164,Town.INK)
+
+static func memorial(m:Clay) -> void:
+	# A bride's open casket and the rings she never wore.
+	m.box(0,.09,0,3.05,.19,1.86,"374254")
+	m.box(0,.284,0,2.72,.21,1.54,"596176")
+	m.box(0,.999,-.37,1.88,1.39,.46,"4c5566")
+	m.coin(0,1.62,-.37,1.88,1.93,.46,"4c5566")
+	m.coin(0,1.62,-.115,1.53,1.57,.056,"1b2c3f")
+	m.box(0,1.124,-.115,1.53,1.02,.056,"1b2c3f")
+	m.arc(0,1.62,-.064,.817,.85,.04,"a5d7cf",0.,PI,22)
+	for i in 3:
+		var x := (i-1)*.46
+		m.box(x,.642,.319,.43,.49,.719,"5b413d")
+		m.box(x,.903,.319,.45,.067,.737,"ca9356")
+		m.box(x,.942,.319,.359,.021,.605,"301e35")
+		m.box(x,1.167,-.018,.435,.578,.082,"854642",0.,0.,-.28)
+		m.coin(x,.678,.695,.082,.12,.046,"ffd072")
+	for side in [-1.,1.]:
+		m.arc(side*.146,1.81,.042,.243,.256,.041,"fdd678",0.,TAU,20,side*.136)
+		m.box(side*.964,1.253,-.186,.182,1.98,.389,"787780")
+		m.drum(side*.964,2.356,-.186,.378,.53,.42,"7e8793",.018,5)
+		m.curve(Vector3(0,2.51,.036),Vector3(side*1.12,1.962,0),.35,.04,"adb9cc",16)
+		for j in 2:
+			var x: float = side*(1.105-j*.24)
+			m.drum(x,.75-j*.146,.4,.151,.717-j*.296,.149,"f6eabd")
+			m.ball(x,1.207-j*.287,.4,.139,.267,.139,"aaf8eb",.07,7)
+	m.shade(.0,.24,3.87,2.02,.43,0.,true)
+
+static func claims(m:Clay) -> void:
+	# Three lost files under a pediment, with a single suspended seal.
+	m.box(0,.323,0,2.79,.65,1.424,"462331")
+	m.box(0,.719,0,3.054,.174,1.596,"83543f")
+	m.box(0,.789,0,3.067,.047,1.614,"d7a55b")
+	m.box(0,1.38,-.509,2.58,1.61,.16,"3a2233")
+	for i in 3:
+		var x := (i-1)*.742
+		m.box(x,.341,.725,.572,.482,.048,"742837")
+		m.box(x,.456,.761,.291,.056,.047,"db9850")
+		for k in range(i+3):
+			m.box(x,.856+k*.064,.153,.538,.058,.654,"c9aa8e" if k%2 else "f7dec0",0.,m.r(-.23,.23))
+		m.box(x,1.24,-.374,.579,.671,.104,"61343a")
+		m.box(x,1.431,-.309,.227,.059,.031,"ba8250")
+	for sign_x in [-1.,1.]:
+		var x: float = sign_x*1.27
+		m.drum(x,1.461,.06,.224,1.284,.236,"8a6961",.72,10)
+		for y in [.86,2.07]: m.box(x,y,.06,.339,.113,.367,"d69d5b")
+		m.beam(Vector3(0,2.682,-.06),Vector3(sign_x*1.536,2.123,-.06),.166,1.249,"644451")
+		m.bar(Vector3(0,2.701,.604),Vector3(sign_x*1.535,2.15,.604),.036,"dbad66")
+	for i in range(-4,5):
+		var h := .52-absi(i)*.111
+		m.box(i*.288,2.13+h*.5,-.04,.304,h,.933,"3e2932")
+	m.box(0,2.12,0,2.847,.142,1.104,"b57c56")
+	m.coin(0,2.268,.683,.526,.526,.117,"e6ac59")
+	m.coin(0,2.268,.754,.408,.408,.082,"a12830")
+	m.box(0,2.268,.813,.185,.18,.052,"f1b864",PI*.25)
+	m.curve(Vector3(-1.27,2.04,.382),Vector3(1.27,2.04,.382),.409,.039,"c98a43")
+
+static func butcher(m:Clay) -> void:
+	# An empty late shift. Salt, wrapped parcels and three old iron hooks.
+	m.box(.0,.32,.0,2.55,.64,1.42,"482b31")
+	m.box(.0,.679,.0,2.783,.184,1.566,"96634b")
+	m.box(.0,.312,.715,1.401,.544,.037,"753232")
+	for side in [-1.,1.]:
+		m.drum(side*1.162,1.412,-.212,.178,2.041,.184,"282633")
+		m.box(side*.854,.361,.718,.072,.651,.052,"b2844f")
+		m.box(side*.68,2.274,-.064,1.552,.166,1.582,"60353c",-side*.314)
+	m.box(0,2.009,.469,2.76,.124,.139,"bf855d")
+	m.box(0,1.923,-.244,2.5,.093,.104,"3d2d34")
+	for i in 3:
+		var x := (i-1)*.639
+		m.bar(Vector3(x,1.92,-.21),Vector3(x,1.629,-.21),.035,"ae9279")
+		m.arc(x+.095,1.629,-.21,.091,.107,.025,"bea084",PI,TAU,9)
+		var k := m.vertices.size()
+		m.ball(x,1.344,-.15,.393,.614-i*.049,.288,"752937" if i%2==0 else "9e4838",.26,9)
+		m.ball(x+.099,1.16,-.076,.205,.226,.226,"ddae8b",0,7)
+		m.animate(k,3,.2)
+		m.box(x,.863,.413,.458,.173,.491,"aa876e",0.,.027*i)
+		m.box(x,.876,.413,.07,.195,.508,"76312f")
+	m.drum(1.195,1.42,.497,.303,.515,.307,"ffb757",.89,8)
+	for y in [1.13,1.714]: m.drum(1.195,y,.497,.39,.082,.39,"462c27")
+	m.shade(.83,.46,2.2,1.87,.56,0.,true)
 
 static func grave(m:Clay) -> void:
 	m.box(0,.123,0,1.47,.31,.92,Town.SLATE)
@@ -202,7 +298,7 @@ static func grave(m:Clay) -> void:
 	for i in 3: m.box(0,.713-i*.125,.281,.691-i*.086,.046,.062,Town.SLATE)
 
 static func landmark(m:Clay,host:Node3D,id:String,chapter:String) -> void:
-	var side := 1. if id in ["cache","dealer","ash","imp","court","pawn","bell_warden"] else -1.
+	var side := 1. if id in Trail.NEAR else -1.
 	var yaw := 0. if side<0 else .22
 	# Façades face +Z, including the few foreground props placed low beside the road.
 	m.save(Vector3(0,0,side*(6.27 if side<0 else 5.74)),1.,yaw)
@@ -211,11 +307,7 @@ static func landmark(m:Clay,host:Node3D,id:String,chapter:String) -> void:
 	match id:
 		"inn","fork_rest","post","pawn","court":
 			m.save(Vector3.ZERO,.77 if side>0 else 1.,-.16)
-			Town.house(m,Town.SEA if id in ["post","inn"] else Town.WALL,Town.RED,id!="court",id in ["court","pawn"])
-			if id=="post":
-				m.save(Vector3(-1.21,.51,-1.35),1.12)
-				Town.bird(m)
-				m.restore()
+			Town.house(m,"68616a" if id in ["post","inn"] else "827479","593a46",id!="court",id in ["court","pawn"])
 			Town.lamp(m,1.57,0,.95)
 			m.flush(host,"Steeple")
 			Town.smoke(m,-.81,4.03,-.36,.71)
@@ -242,7 +334,7 @@ static func landmark(m:Clay,host:Node3D,id:String,chapter:String) -> void:
 			for arm in [-1.,1.]:
 				m.box(arm*.294,1.84+arm*.304,.1,1.772,.512,.203,Town.TEAL if arm<0 else Town.RED,arm*.039)
 				m.tri(Vector3(arm*.96,2.013+arm*.31,.24),Vector3(arm*1.13,1.838+arm*.31,.24),Vector3(arm*.96,1.655+arm*.31,.24),Town.SILK)
-			Town.flag(m,0.,2.541,0.)
+			m.drum(0,2.78,0,.31,.57,.31,"806656",.08,5)
 		"ash":
 			for i in 8:
 				m.ball(m.r(-.61,.558),.144,m.r(-.352,.388),m.r(.18,.574),.315,.376,Town.SLATE)
@@ -256,7 +348,12 @@ static func landmark(m:Clay,host:Node3D,id:String,chapter:String) -> void:
 			for x in [-.71,.672]:
 				m.drum(x,.866,.07,.114,.51,.131,Town.SILK)
 				m.ball(x,1.217,.07,.143,.26,.123,Town.GOLD)
-		"dealer","cabinet": stall(m,Town.RED if id=="cabinet" else Town.TEAL)
+		"dealer": stall(m,"2e3e47")
+		"cabinet":
+			match chapter:
+				"预葬墓园": memorial(m)
+				"昨日法庭": claims(m)
+				_: butcher(m)
 		"grave","altar","fork_shrine":
 			grave(m)
 			for i in range(-1,2): m.drum(i*.34,.38,.65,.16,.59,.16,Town.SILK)

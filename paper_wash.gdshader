@@ -63,7 +63,7 @@ void vertex() {
 }
 void fragment(){
 	if (dissolve>.0 && speck(floor(FRAGCOORD.xy))<dissolve) discard;
-	if (lookout && p.y>.23) {
+	if (lookout && p.y>.23 && -VERTEX.z < 32.1) {
 		vec2 focus = (SCREEN_UV-vec2(.5,.551))*vec2(2.30,1.);
 		float reveal = smoothstep(.069,.135,length(focus));
 		if (reveal<.999 && speck(floor(FRAGCOORD.xy*.73))>=reveal) discard;
@@ -99,5 +99,16 @@ void fragment(){
 	}
 	paint += pulse + specks*.026;
 	if (!OUTPUT_IS_SRGB) paint = pow(max(paint,vec3(0.)),vec3(2.2));
-	ALBEDO = paint*twilight;
+	// Restrict the warm highlights to windows and candles. Depth falls away
+	// into the local night colour and distant masonry merges with the mist.
+	vec3 dyed = paint*twilight;
+	if(!etching){
+		float lamplight = smoothstep(.86,.99,COLOR.r)*smoothstep(.53,.76,COLOR.g)*(1.-smoothstep(.36,.69,COLOR.b));
+		float gleam = .87+.065*sin(TIME*3.56+p.z)+.042*sin(TIME*7.8+p.x);
+		dyed = mix(dyed,vec3(1.,.68,.31)*gleam,lamplight);
+		float horizon = smoothstep(33.,46.,-VERTEX.z);
+		vec3 haze = vec3(.025,.033,.058)+pow(twilight,vec3(2.))*vec3(.18,.245,.29);
+		dyed = mix(dyed,haze,horizon*(lookout?.77:.43));
+	}
+	ALBEDO = dyed;
 }

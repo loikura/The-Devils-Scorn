@@ -120,6 +120,7 @@ func scenery(id: String) -> Node3D:
 
 func track(board: Control, road, zoom: float) -> void:
 	measure(board,board.size)
-	var at := Vector3(road.x*STEP,0,road.depth*60.*STEP)
+	var focus: Vector2 = road.world_point()*STEP
+	var at := Vector3(focus.x,0,focus.y)
 	point_at(at,road.heading,PITCH,frame.y*STEP/zoom,.635)
 	board.draw_texture_rect(get_texture(),Rect2(Vector2.ZERO,frame),false)

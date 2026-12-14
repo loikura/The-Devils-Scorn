@@ -15,7 +15,7 @@ static func stage(m:Clay,host:Node3D,chapter:String,mode:String,pal:Array) -> vo
 		m.box(side*4.4,.56,-1.36,3.12,.09,.105,Town.WOOD)
 	scenery(m,chapter)
 	m.flush(host,"Terrace")
-	if chapter not in ["第零行","身后戏院","天王星·倒悬王庭"]:
+	if chapter in ["明日总装厂","枕下海"]:
 		var tone := {"明日总装厂":"f6f4ee","预葬墓园":"a3c1c7","枕下海":"b8aacc"}.get(chapter,"ffdeb1") as String
 		for side in [-1.,1.]:
 			for k in 11:
@@ -33,10 +33,13 @@ static func stage(m:Clay,host:Node3D,chapter:String,mode:String,pal:Array) -> vo
 		m.restore()
 		return
 	if chapter=="借火驿道":
-		fishing(m)
-		m.flush(host,"Coast")
+		preload("res://night_vigils.gd").foundry(m)
+		m.flush(host,"Kilns")
 		for x in [-3.97,2.79]: Town.smoke(m,x,3.091,-5.95,.56)
 		m.flush(host,"KitchenSmoke",4)
+	elif chapter=="镜中":
+		preload("res://night_vigils.gd").mirror(m)
+		m.flush(host,"BlackMirror")
 	else:
 		m.save(Vector3(0,-.12,-4.),1.0)
 		Show.landmark(m,chapter)
@@ -72,7 +75,7 @@ static func scenery(m:Clay,chapter:String) -> void:
 			var x: float = side*(3.31+.72*i)
 			m.box(x,.336,-1.36,.051,.041,.56,color,0,PI*.5,.695)
 			m.box(x,.336,-1.36,.051,.041,.56,color,0,PI*.5,-.695)
-		if chapter not in ["明日总装厂","第零行"]:
+		if chapter=="照常镇":
 			for i in 4:
 				var x: float = side*m.r(5.708,6.37)
 				var z := m.r(-1.12,-.55)
@@ -140,7 +143,7 @@ static func scenery(m:Clay,chapter:String) -> void:
 				m.box(0,.745,0,.835,.167,.354,Town.SLATE)
 				m.restore()
 				m.ball(x,-.606,z,1.72,.91,1.323,"486560",0.,9)
-		"借火驿道","照常镇":
+		"照常镇":
 			for side in [-1.,1.]:
 				m.save(Vector3(side*5.36,-.29,-6.11),.725,side*.236)
 				Town.tower(m,"eed0a8",Town.RED if side<0 else Town.TEAL)

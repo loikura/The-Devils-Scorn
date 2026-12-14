@@ -18,7 +18,7 @@ static func landmark(m:Clay,name:String) -> void:
 		"第零行": circuit(m)
 		"照常镇": stone(m)
 		"枕下海": whale(m)
-		_: Town.bird(m)
+		"借火驿道": preload("res://night_vigils.gd").foundry(m)
 
 static func stars(m:Clay,amount:int) -> void:
 	for i in amount:
@@ -35,21 +35,23 @@ static func whale(m:Clay) -> void:
 		m.coin(p.x,p.y,p.z,.206,.143,.06,"f6d7b4")
 	m.save(Vector3(-.18,1.27,.15),1.,-.16,.087)
 	var whale_body := m.vertices.size()
-	m.ball(-.42,0,0,2.59,1.255,1.05,"5368ab",-.08,22)
-	m.ball(-.56,-.205,.03,2.184,.949,1.059,"d3dff3",-.074,20)
-	m.bar(Vector3(.23,-.026,0),Vector3(1.61,.399,0),.449,SKY,16,.18)
-	m.ball(1.52,.606,0,.769,.256,.294,SKY,-.612)
-	m.ball(1.883,.49,0,.767,.24,.24,SKY,.332)
+	m.ball(-.42,0,0,2.59,1.255,1.05,"282742",-.08,22)
+	m.ball(-.56,-.205,.03,2.184,.949,1.059,"827e9b",-.074,20)
+	m.bar(Vector3(.23,-.026,0),Vector3(1.61,.399,0),.449,"2c2a47",16,.18)
+	m.ball(1.52,.606,0,.769,.256,.294,"282741",-.612)
+	m.ball(1.883,.49,0,.767,.24,.24,"282741",.332)
 	for side in [-1.,1.]:
-		m.ball(-.847,.081,side*.51,.118,.142,.07,INK)
-		m.ball(-.876,.112,side*.549,.037,.037,.02,PEARL)
-		m.ball(-.76,-.063,side*.548,.224,.074,.036,"eca7ba")
+		m.ball(-.847,.081,side*.51,.153,.073,.061,"e6b377",-.26)
+		m.ball(-.854,.079,side*.544,.023,.071,.029,INK)
+		for k in 9:
+			var x := -1.39+.106*k
+			m.bar(Vector3(x,-.084,side*.557),Vector3(x+.069,-.39+.12*cos(float(k)*.51),side*.509),.011,INK,5,.22)
 		m.ball(.21,-.38,side*.566,1.019,.332,.276,"465493",-.59)
-	m.curve(Vector3(-1.524,-.112,.356),Vector3(-1.042,-.136,.502),.084,.014,INK)
+	m.curve(Vector3(-1.54,-.104,.48),Vector3(-.51,-.107,.562),-.052,.021,INK)
 	for i in 8:
 		m.ball(-1.076+.157*i,.356+.054*sin(i),.404,.048,.043,.043,ICE)
 	for i in 4:
-		m.ball(-1.53-.23*i,.32+.24*i,.36,.105+i*.031,.105+i*.031,.102,ICE)
+		m.arc(-1.53-.23*i,.32+.24*i,.36,.053+i*.018,.053+i*.018,.007,ICE,0.,TAU,12)
 	m.animate(whale_body,3)
 	m.restore()
 	m.curve(Vector3(-2.9,1.91,.247),Vector3(2.78,2.041,.20),1.48,.018,"d55769",19)

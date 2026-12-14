@@ -1,9 +1,12 @@
 extends RefCounted
-## Landmark arrivals and table decisions are recorded. Walking between them is cosmetic.
+## Landmark arrivals and table decisions are recorded. Walking the network never rolls the run RNG.
 const Goods = preload("res://core/night_goods.gd")
 var goods
 var has_cabinet := false
-const STOPS := {"cabinet":145., "watch":735., "ash":970., "imp":1290., "toll":2175., "bell_warden":2265., "post":400., "court":1540., "grave":1860., "cache": 230., "cart": 570., "dealer":840., "pawn":2010., "gate": 1100., "inn":1380., "altar": 1710., "boss": 2350.}
+const Trail = preload("res://core/trail.gd")
+const STOPS := Trail.STOPS
+var trail:
+	get: return Trail.for_region(chapter)
 const NAMES := {"cabinet":"失物橱窗","watch":"遗落的怀表","ash":"灰里的指印","imp":"无心小鬼","toll":"截票差役","bell_warden":"驿道收钟人","post":"渡鸦邮局","court":"昨日法庭","grave":"预葬墓园 · 拓印台","dealer":"奸商摊位","pawn":"当铺","cache":"遗落的行囊","cart":"熄火的蒸汽列车","gate":"无声岗哨","inn":"驿站","altar":"岔路祭坛","boss":"终点门楼"}
 const KEY := "侧门铜钥匙"
 const TIP := "情报·岗哨交班暗号"
@@ -127,11 +130,27 @@ func accessible(stop: String) -> bool:
 		"boss": return progress == 2
 	return false
 
+func world_point() -> Vector2:
+	return Vector2(x,trail.datum(x)+depth*Trail.DEPTH_UNIT)
+
+func set_point(p: Vector2) -> void:
+	x = p.x
+	depth = (p.y-trail.datum(p.x))/Trail.DEPTH_UNIT
+
+func site(stop: String) -> Vector2:
+	return trail.addresses[stop]
+
 func nearby() -> String:
-	for stop in STOPS:
-		if accessible(stop) and absf(x - STOPS[stop]) <= 72.0:
-			if chapter.is_empty() or Vector2(x-STOPS[stop],depth*60.).length() <= 76.: return stop
-	return ""
+	var here := world_point()
+	var nearest := ""
+	var best := 72. * 72.
+	for id in STOPS:
+		if absf(x-STOPS[id]) > 72. or not accessible(id): continue
+		var gap := here.distance_squared_to(site(id))
+		if gap <= best:
+			best = gap
+			nearest = id
+	return nearest
 
 func collect(game, recipient: String) -> void:
 	game.receive(recipient,stock)
@@ -234,6 +253,7 @@ func act(action: String, game) -> void:
 	if action.begins_with("visit:"):
 		var stop := action.trim_prefix("visit:")
 		x = STOPS[stop]
+		depth = 0.
 		if stop in ["cart","gate","boss","dealer","pawn","imp","toll","bell_warden","court"] and (stop != "court" or creatures != null):
 			npc = stop
 			if game.selects_wager_player(): tab = "meet"

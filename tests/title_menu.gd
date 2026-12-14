@@ -35,6 +35,9 @@ func try_lesson(guide, tab: int, steps: Array) -> void:
 		button.grab_focus()
 		key(KEY_ENTER)
 		await process_frame
+		for tick in 600:
+			if guide.waiting.is_empty(): break
+			await process_frame
 	check(guide.completed.has(tab),"complete lesson %d" % tab)
 
 func verify() -> void:
@@ -92,11 +95,11 @@ func verify() -> void:
 	check(tutorials.size() == 1,"interactive tutorial loaded")
 	if tutorials.size() == 1:
 		var lesson = tutorials[0]
-		await try_lesson(lesson,0,[0,0,0])
-		await try_lesson(lesson,1,[0,0])
-		await try_lesson(lesson,2,[0,1,1,0])
+		await try_lesson(lesson,0,[0,0,0,0,0,1,0,0,0,0,0])
+		await try_lesson(lesson,1,[2,1,0,0,0,0,0,1])
+		await try_lesson(lesson,2,[3,0,0,0,5,1,0,0,1,1,0,0])
 		check(lesson.duel.won,"a stamped diamond wins the practice wager")
-		await try_lesson(lesson,3,[0,0])
+		await try_lesson(lesson,3,[0,0,0,0,1,0,0,0,0,0,0,0,0,0,0])
 		check(lesson.completed.size() == 4 and home.panels.journey == null,"all practice stays separate from a run")
 	key(KEY_ESCAPE)
 	check(not paused and guide.has_focus(), "closing guide restores keyboard focus")

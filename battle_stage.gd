@@ -1,6 +1,7 @@
 extends RefCounted
 ## Drawn by EncounterView. Only the run supplies valid commands and resolves turns.
 const Gallery = preload("res://gallery.gd")
+const Figure = preload("res://battle_figure.gd")
 const Motion = preload("res://battle_motion.gd")
 const InkFX = preload("res://battle_ink.gd")
 const FinalFrame = preload("res://battle_epilogue.gd")
@@ -38,30 +39,19 @@ static func paint(board) -> void:
 			if end>=1.:continue
 			var facing:=1. if ghost.side==0 else -1.
 			var point:Vector2=ghost.foot-Vector2(31.*facing*end,26.*sin(PI*end))
-			var fallen:Node3D=board.stage.puppet(id,ghost.art,point,ghost.height*(1.-end),facing*.64,facing*end*.98)
-			pose(fallen,id,clip,frame)
+			Figure.place(board.stage,id,ghost.art,point,ghost.height*(1.-end),facing,facing*end*.79,ghost.chief,false,1.-end,0.)
 	var rows := [b.living(0), b.living(1)] if b.phase != b.Phase.SETUP else preview_lines(b)
 	var sweep: bool = active and sweeps_field(board, b)
 	var friendly_fire := false
-	var count := maxi(rows[0].size(), rows[1].size())
-	var gap := minf(size.x * (.149 if count==3 else .157), size.y * .47)
-	var offset := minf(size.x * [.0, .177, .115, .086][count], size.y * .44)
-	# Center unequal groups around their combined span. Keep a little extra
-	# space between opposing front ranks without stranding a lone actor.
-	var balance := 0.
-	if rows[0].size() != rows[1].size():
-		var total: int = rows[0].size()+rows[1].size()
-		gap = minf(size.x*minf(.203,.92/(total+.4)), size.y*.48)
-		offset = gap*.66
-		balance = float(rows[0].size()-rows[1].size())*gap*.445
-	var plate_width := minf(gap - 13, 191) if count > 1 else minf(size.x*.265, 242)
-	var y := size.y - 94.0
+	var cells := formation_layout(b,rows,size)
+	var y := size.y - 94.
 	for side in 2:
 		var row: Array = rows[side]
 		for i in row.size():
 			var id: String = row[i]
-			var x := size.x*.5 + balance + (-1 if side == 0 else 1)*(offset + i*gap)
-			var foot := Vector2(roundf(x), y)
+			var cell:Dictionary=cells[id]
+			var plate_width:float=cell.plate
+			var foot := Vector2(roundf(cell.x), y)
 			if align<1. and previous.has(id): foot=Vector2(previous[id].foot).lerp(foot,align)
 			var action := str(board.target_actions.get(id, board.target_actions.get("all","") if side == 1 else ""))
 			var hit_key := action + "|" + id
@@ -70,28 +60,22 @@ static func paint(board) -> void:
 			var acting: bool = active and id == b.turn
 			var art_id := actor_key(b, id)
 			var title := unit_name(b, id, prefs)
-			var height := minf(y - 93., size.y * (.624 if count < 3 else .58))
-			var width := minf(gap * 1.11, offset*1.94)
-			if art_id == "imp": height *= .69
-			if count == 1: width = minf(size.x*.34, size.y*.83)
-			elif art_id == "boss" or Gallery.FINAL.has(art_id):
-				# The wide, trailing mantle must clear the edge without shrinking its wearer.
-				width = minf(gap*1.32,(size.x-x-5)*2.)
-				height = minf(y - 93.,size.y*.655)
+			var height:float=cell.height
+			var width:float=cell.width
 			if eligible:
-				var radius := minf(gap*.494, offset*.96) if count > 1 else offset*.91
+				var radius := width*.485
 				board.hit_areas[hit_key] = Rect2(foot.x-radius, foot.y-height, radius*2., height+80.).intersection(Rect2(Vector2.ZERO,size))
 			var current: Dictionary = b.units.get(id, {})
 			var aura := ALLY if side == 0 else FOE
 			shadow_ring(board, foot, plate_width, acting, eligible, highlight, aura)
 			var shade := FOCUS if acting else (aura if highlight else PAPER)
-			marks[id]=paint_actor(board,id,art_id,foot,Vector2(width,height),side,b.mirror,highlight,frame,clip)
+			marks[id]=paint_actor(board,id,art_id,foot,Vector2(width,height),side,cell.chief,highlight,frame)
 			var panel := foot + Vector2(0, 28)
 			if current.is_empty():
 				caption(board, panel, title, plate_width, 19, shade)
 				diamonds(board, panel+Vector2(0,24), b.position_ap(i,row.size()), b.position_ap(i,row.size()), aura)
 			else:
-				vitals(board, prefs, panel, current, title, plate_width, shade, aura)
+				vitals(board, prefs, panel, current, title, plate_width, shade, aura,cell.chief)
 				var states := statuses(prefs,b,id,current)
 				var risk: bool = sweep and side == 0 and not acting and not b.afflicted(id,"嫉妒") and not b.roster.get(id,{}).get("envy_pact",false)
 				if risk:
@@ -102,11 +86,49 @@ static func paint(board) -> void:
 	if active:
 		var snap:Dictionary=board.get_parent().get_meta("battle_snapshot",{})
 		snap.poses=marks
-		for shot in frame.visible:
-			shot.posed=true
-			if elapsed>=shot.start+.118: shot.fired=true
 		InkFX.draw(board,clip,frame,marks,prefs,board.stage.mono)
 	header(board, b, prefs, size, active, sweep, friendly_fire)
+
+static func commanding(b) -> bool:
+	# "boss" is also the slot used by an ordinary passenger or sentry.
+	return not b.mirror and not b.cart_fight and not b.gate_fight and b.creature not in ["imp","toll"]
+
+static func formation_layout(b, rows:Array, size:Vector2) -> Dictionary:
+	# Give the leader a wider slot *wherever* a pull or shove placed them.
+	# Keep click bounds in the same coordinate system as the art and bars.
+	var lineup:Array=rows[0].duplicate()
+	lineup.reverse()
+	lineup.append_array(rows[1])
+	var has_chief:=commanding(b) and "boss" in lineup
+	var weights:=lineup.size()+(.78 if has_chief else 0.)
+	var spacing:=minf(size.x*.97/(weights+.46),size.y*.433)
+	var margin:=maxf(spacing*.60,(size.x-weights*spacing)*.288)
+	margin=minf(margin,(size.x-weights*spacing-spacing*.46)*.5)
+	var cells:={}
+	for index in lineup.size():
+		var left:bool=index<rows[0].size()
+		var reverse:=index if left else lineup.size()-1-index
+		var slot:String=lineup[index]
+		var chief:=slot=="boss" and has_chief
+		var width:=spacing*(1.78 if chief else 1.)
+		var padding:=spacing*.78 if not left and has_chief and lineup.find("boss")>index else 0.
+		var anchor:=margin+spacing*reverse+padding+.5*width
+		var art:=actor_key(b,slot)
+		var escort:=art in Figure.RETINUE
+		var factor:=.412 if left or b.mirror else .48
+		if chief:
+			factor=.70 if b.finale!="" else (.60 if b.trial or b.merchant!="" else .663)
+		elif art=="imp": factor=.32
+		elif escort: factor=.311 if slot=="guard" else .245
+		var gap:=79. if chief else 99.
+		var limit:=minf(size.y*factor,maxf(10.,size.y-94.-gap))
+		if left or b.mirror: limit=minf(limit,size.x*.172)
+		var breadth:=width*(.967 if chief else .88)
+		if escort: breadth=width*(.90 if slot=="guard" else .716)
+		var height:=minf(limit,breadth/Figure.aspect(art))
+		var plate:=minf(width-10.,296. if chief else 192.)
+		cells[slot]={"x":anchor if left else size.x-anchor,"width":width,"plate":plate,"height":height,"chief":chief}
+	return cells
 
 static func backdrop(board,size:Vector2,train:bool,frame:Dictionary) -> void:
 	var punch:float=frame.focus*.051
@@ -293,52 +315,43 @@ static func statuses(prefs,b,id: String,unit: Dictionary) -> String:
 static func shadow_ring(board,foot: Vector2,span: float,acting: bool,eligible: bool,hovered: bool,hue: Color) -> void:
 	var size := span * .43
 	board.draw_set_transform(foot,0,Vector2(1,.155))
-	board.draw_circle(Vector2.ZERO,size,Color("#0b0713ae"),true,-1,true)
-	board.draw_circle(Vector2.ZERO,size*.72,Color("#090810ad"),true,-1,true)
+	board.draw_circle(Vector2.ZERO,size*.93,Color("#0b071357"),true,-1,true)
+	board.draw_circle(Vector2.ZERO,size*.65,Color("#09081058"),true,-1,true)
 	if acting or eligible:
 		var tint := FOCUS if acting else hue
-		board.draw_circle(Vector2.ZERO,size,Color(tint,.27 if hovered else .12),true,-1,true)
-		board.draw_arc(Vector2.ZERO,size,0,PI,48,tint,8.0 if hovered else 5.0,true)
+		board.draw_circle(Vector2.ZERO,size,Color(tint,.25 if hovered else .097),true,-1,true)
+		board.draw_arc(Vector2.ZERO,size,.13,PI-.13,48,tint,6.0 if hovered else 4.0,true)
 	board.draw_set_transform_matrix(Transform2D.IDENTITY)
 	if not eligible: return
 	for sign_ in [-1,1]:
 		var tip := foot + Vector2(sign_*(size-7 if hovered else size),-3)
-		var base := tip + Vector2(12*sign_,0)
-		board.draw_colored_polygon(PackedVector2Array([tip,base-Vector2(0,6),base+Vector2(0,6)]),FOCUS if hovered else hue)
+		var base := tip + Vector2((10 if hovered else 7)*sign_,0)
+		var point:=PackedVector2Array([tip,base-Vector2(0,4),base+Vector2(0,4)])
+		board.draw_colored_polygon(point,FOCUS if hovered else hue)
 
-static func pose(unit:Node3D,slot:String,clip:Dictionary,frame:Dictionary) -> void:
-	for shot in frame.visible:
-		if shot.source==slot and not shot.posed: unit.set_meta("acting",true)
-		if shot.fired or clip.clock<shot.start+.118 or not shot.aims.has(slot): continue
-		var note:Dictionary=shot.aims[slot]
-		if note.loss>0: unit.set_meta("hurt",true)
-
-static func paint_actor(board,slot:String,key:String,foot:Vector2,bounds:Vector2,side:int,mirror:bool,hovered:bool,frame:Dictionary,clip:Dictionary) -> Dictionary:
+static func paint_actor(board,slot:String,key:String,foot:Vector2,bounds:Vector2,side:int,chief:bool,hovered:bool,frame:Dictionary) -> Dictionary:
 	var facing:=1. if side==0 else -1.
 	var swing:float=frame.strike if frame.source==slot else 0.
 	var recoil:float=frame.hurt.get(slot,0.)
-	var height:=minf(bounds.x*1.29,bounds.y)*(.98 if not hovered else 1.024)
-	if slot in ["archer","guard"] and key not in ["archer","guard"]: height*=.73 if slot=="guard" else .59
-	var slack:float=minf(foot.x,board.size.x-foot.x)-height*.36
-	recoil*=clampf(slack/maxf(height*.26,1.),.09,1.)
-	var range_px:=minf(bounds.x*.161,58.)
-	var offset:=Vector2(facing*range_px*(swing-.62*recoil),-9.*swing-8.*recoil)
-	offset+=Vector2(3.8,2.4)*frame.jump
-	var lean:=facing*(.126*recoil-.097*swing)
-	var yaw:=facing*(.64 if not hovered else .37)
-	if mirror and side==1: yaw*=1.24
-	var stretch:float=1.+.057*swing+.014*frame.focus-.036*recoil
-	var unit:Node3D=board.stage.puppet(slot,key,foot+offset,height*stretch,yaw,lean)
-	pose(unit,slot,clip,frame)
-	var center:=foot+offset-Vector2(0,height*.406)
-	# Approximate the gesture tip in cel space, independent of the actor rig.
-	var reach:Vector2={"scavenger":Vector2(.437,.611),"sheriff":Vector2(.411,.651),
-		"thief":Vector2(.433,.602),"smuggler":Vector2(.388,.588),"plague":Vector2(.414,.578)}.get(key,Vector2(.329,.571))
-	var hand:=foot+offset+Vector2(facing*reach.x,-reach.y)*height*stretch
-	return {"center":center,"hand":hand,"height":height,"side":side,"art":key,"foot":foot,"span":bounds.x}
+	var height:=bounds.y
+	var slack:float=minf(foot.x,board.size.x-foot.x)-height*Figure.aspect(key)*.5
+	recoil*=clampf(slack/42.,.12,.91)
+	var range_px:=minf(bounds.x*.193,47.)
+	var offset:=Vector2(facing*range_px*(swing-.41*recoil),-3.6*swing-4.*recoil)
+	offset+=Vector2(3.2,1.9)*frame.jump
+	var lean:=facing*(.068*recoil-.063*swing)
+	Figure.place(board.stage,slot,key,foot+offset,height,facing,lean,chief,hovered,recoil,swing)
+	var center:=foot+offset-Vector2(0,height*.50)
+	var reach:Vector2={"scavenger":Vector2(.148,.721),"sheriff":Vector2(.146,.685),
+		"thief":Vector2(.171,.695),"smuggler":Vector2(.153,.753),"plague":Vector2(.184,.603)}.get(key,Vector2(.156,.611))
+	var hand:=foot+offset+Vector2(facing*reach.x,-reach.y)*height
+	return {"center":center,"hand":hand,"height":height,"side":side,"art":key,"foot":foot,"span":bounds.x,"chief":chief}
 
-static func vitals(board,prefs,at: Vector2,unit: Dictionary,title: String,span: float,shade: Color,hue: Color) -> void:
-	caption(board,at,title,span,19,shade)
+static func vitals(board,prefs,at: Vector2,unit: Dictionary,title: String,span: float,shade: Color,hue: Color,chief:bool) -> void:
+	if chief:
+		caption(board,at-Vector2(0,2),title,span,24,Color("#ffcc92"))
+		hue=Color("#e64e46")
+	else: caption(board,at,title,span,19,shade)
 	var length := span-12.
 	var corner := at+Vector2(-length*.5,16)
 	board.draw_rect(Rect2(corner-Vector2(1,1),Vector2(length+2,10)),INK)

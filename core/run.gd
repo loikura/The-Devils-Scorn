@@ -481,6 +481,7 @@ func _choose(action: String) -> bool:
 			if not road.revisited: road.ash_available = (chapters.chapter_seed() % 2 == 0)
 			road.revisited = true
 			road.x = road.STOPS.boss-100.
+			road.depth = 0.
 			blood_lock = false
 			stage = Stage.ROAD
 			events.append("重返%s，%s怯懦 +%d。" % [road.chapter,captain.name,cost])
@@ -490,8 +491,10 @@ func _choose(action: String) -> bool:
 		if not can_choose(action): return false
 		history.append(action)
 		road.x = road.STOPS.boss
+		road.depth = 0.
 		road.watch_available = false
 		road.fork_map.x = 45.
+		road.fork_map.depth = 0.
 		stage = Stage.FORK
 		return true
 	if forced_fight() != "" and action != forced_fight(): return false
@@ -500,6 +503,7 @@ func _choose(action: String) -> bool:
 		history.append(action)
 		var stop := action.trim_prefix("visit:")
 		road.fork_map.x = road.fork_map.STOPS[stop]
+		road.fork_map.depth = 0.
 		stage = (Stage.CHAPTER_CHOICE if chapters else Stage.BOSS) if stop == "fork_out" else Stage.ALTAR
 		return true
 	if action == "back_fork":

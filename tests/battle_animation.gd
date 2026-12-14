@@ -2,6 +2,9 @@ extends SceneTree
 ## Real Run.choose and screen refreshes with short demonstration setups.
 ## SCORN_FX_DIR is optional. No files or player settings are needed headlessly.
 const Run = preload("res://core/run.gd")
+const Motion=preload("res://battle_motion.gd")
+const Battle=preload("res://core/battle.gd")
+const Stage=preload("res://battle_stage.gd")
 var errors:=0
 var folder:=""
 var display:=false
@@ -71,7 +74,93 @@ func crowd()->void:
 	await execute(g,"end_turn",18,"18-王庭还击")
 	await pause(60)
 
+func assert_cost(b,action:String,ap:int)->void:
+	var old:=Motion.snapshot(b,[])
+	if not check(b.choose(action),"actual action accepted "+action):return
+	var rng_state:int=b.rng.state
+	var pieces:=Motion.track(b,old,[action])
+	if not check(not pieces.is_empty() and pieces[0].ap==ap,"shot charged "+str(ap)+" points"):return
+	var clip:=Motion.edit(pieces,old.rows)
+	clip.clock=.181
+	var state:=Motion.pulse(clip)
+	check(state.strike>0.,"motion at every cost")
+	check((state.focus>0.)==(ap>=3),"only strong actions punch in")
+	if ap<3:check(is_zero_approx(state.jump),"no camera shake")
+	check(b.rng.state==rng_state,"read only animation")
+
+func tiers()->void:
+	var rng:=RandomNumberGenerator.new()
+	rng.seed=124
+	var alone:=Run.Characters.make("scavenger",rng)
+	var b:=Battle.new({"scavenger":alone},"scavenger",false,rng)
+	b.formation=["scavenger"]
+	b.start()
+	assert_cost(b,"basic:guard",1)
+	assert_cost(b,"skill0:boss",2)
+	var swindler:=Run.Characters.make("swindler",rng)
+	b=Battle.new({"swindler":swindler},"swindler",false,rng)
+	b.formation=["swindler"]
+	b.start()
+	assert_cost(b,"skill0:boss",3)
+	var thief:=Run.Characters.make("thief",rng)
+	thief.gear.skill_item="昨日遗落的怀表"
+	thief.initiative=-1
+	b=Battle.new({"swindler":swindler,"thief":thief},"swindler",false,rng)
+	b.formation=["swindler","thief"]
+	b.start()
+	assert_cost(b,"skill3:swindler",5)
+	check(b.borrowed_turn and b.turn=="swindler","watch grants ally their turn")
+	for identity in [b.Finale.ENGINEER,b.Finale.KING,b.Finale.PROGRAM,b.Finale.DREAMER,b.Finale.BORROWER]:
+		b=Battle.new({"swindler":swindler,"thief":thief},"swindler",false,rng)
+		b.formation=["swindler","thief"]
+		b.finale=identity
+		b.start()
+		b.turn="boss"
+		b.ap=5
+		var old:=Motion.snapshot(b,[])
+		b.Finale.take_turn(b)
+		var pieces:=Motion.track(b,old,[])
+		if not check(not pieces.is_empty(),"signature resolved "+identity): continue
+		check(pieces.front().ap==4,"signature spends four points "+identity)
+		if identity!=b.Finale.BORROWER: check(pieces.size()>1 and pieces[1].ap==1,"follow-up returns to ordinary VFX "+identity)
+		for bounds in [Vector2(1280,540),Vector2(1280,720),Vector2(1810,540)]:
+			var cells:=Stage.formation_layout(b,old.rows,bounds)
+			check(cells.boss.height>1.41*cells.thief.height,"boss dominates "+identity)
+			for key in cells:
+				var c:Dictionary=cells[key]
+				check(c.x-c.width*.5>0 and c.x+c.width*.5<bounds.x,"slot fits "+key)
+
+func watch()->void:
+	var g:=Run.new(411,"",true)
+	g.choose("pick_origin")
+	g.choose("origin:swindler")
+	g.begin_chapter(g.chapters.offered.front())
+	g.begin_chapter("枕下海")
+	g.members.thief=Run.Characters.make("thief",g.rng,true)
+	g.members.thief.gear.skill_item="昨日遗落的怀表"
+	g.members.thief.initiative=-1
+	g.stage=Run.Stage.BOSS
+	g.road.npc="boss"
+	g.start_battle(false)
+	check(g.choose("line:swindler,thief") and g.choose("begin"),"watch formation")
+	current_scene.game=g
+	current_scene.draw_screen()
+	await pause(4)
+	await execute(g,"skill3:swindler",14,"19-此刻归你")
+	await pause(37)
+	await execute(g,"skill0:boss",12,"20-栽赃")
+
+func signatures()->void:
+	for place in ["明日总装厂","天王星·倒悬王庭","第零行","枕下海","身后戏院"]:
+		var g=await start("sheriff",false,place)
+		var b=g.battle
+		# Isolate the real boss turn, so the captured beat is repeatable.
+		b.queue=["boss","sheriff"]
+		await execute(g,"end_turn",13,"终章招式-"+place)
+		await pause(64)
+
 func run()->void:
+	tiers()
 	display=DisplayServer.get_name()!="headless"
 	folder=OS.get_environment("SCORN_FX_DIR")
 	if display:
@@ -120,6 +209,8 @@ func run()->void:
 	await execute(g,"end_turn",24,"14-自动还击")
 	await pause(99)
 	await crowd()
+	await watch()
+	await signatures()
 	print("Cinematic encounter tests: ",errors," failures")
 	quit(1 if errors else 0)
 

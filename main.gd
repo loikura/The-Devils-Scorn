@@ -19,6 +19,7 @@ var game
 @onready var notes: ScrollContainer = $Dock/Stack/Body/Notes
 @onready var details: VBoxContainer = $Dock/Stack/Body/Notes/Details
 @onready var heading: Label = $Dock/Stack/Heading/Title
+var score := preload("res://night_score.gd").new()
 var origin_preview := ""
 var run_seed := 0
 @onready var scroll: ScrollContainer = $Dock/Stack/Body/Actions
@@ -28,6 +29,7 @@ var panels
 @onready var prefs = get_node("/root/Preferences")
 
 func _ready() -> void:
+	add_child(score)
 	panels = Panels.new()
 	notes.item_rect_changed.connect(dock.queue_redraw)
 	panels.journey = self
@@ -196,11 +198,13 @@ func show_road() -> void:
 	map.party_size = game.members.size()
 	for id in game.members: map.travellers.append(str(game.members[id].get("origin",id)))
 	var interact := Button.new()
+	var travel_buttons := {}
 	map.prompt_changed.connect(func(value: String):
 		var stop: String = road.nearby()
 		interact.text = value
 		interact.disabled = stop.is_empty()
-		interact.visible = not stop.is_empty())
+		interact.visible = not stop.is_empty()
+		for id in travel_buttons: travel_buttons[id].visible = id!=stop)
 	map.entered.connect(act)
 	place_scene(map)
 	box.add_child(interact)
@@ -213,8 +217,10 @@ func show_road() -> void:
 			if not road.accessible(stop) or road.STOPS[stop] < road.x-76.: continue
 			var travel := button_line("走向"+road.stop_name(stop),map.walk_to.bind(stop),shortcuts)
 			travel.custom_minimum_size.y=46
+			travel_buttons[stop] = travel
+			travel.visible = stop!=road.nearby()
 			Gallery.emblem(travel,"out" if stop in ["fork_out","boss"] else "candle",25)
-			travel.tooltip_text = prefs.t("沿路走近并互动，途中可用移动键接管。","Walk there and interact. Movement keys interrupt travel.")
+			travel.tooltip_text = prefs.t("沿路前往并互动。按 %s 查看支路，移动可中止寻路。","Walk and interact. Press %s to see branches, or move to cancel travel.") % prefs.key_text("map")
 			shown += 1
 			if shown == 3: break
 	interact.pressed.connect(map.interact)
@@ -312,6 +318,7 @@ func draft_cards(actions: Dictionary) -> void:
 		pick.mouse_exited.connect(hint.hide)
 
 func draw_screen() -> void:
+	score.for_story(game)
 	for region in [box,world,details]:
 		for node in region.get_children():
 			region.remove_child(node)

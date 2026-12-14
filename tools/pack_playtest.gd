@@ -10,16 +10,19 @@ func _initialize() -> void:
 	if pack.pck_start(output.path_join("Story.pck")) != OK:
 		quit(1)
 		return
-	# Keep the legacy gallery in the art source folder only. All playable scenes
-	# build geometry, and all cast and portrait cels live in assets/soft.
-	var files := PackedStringArray(["project.godot","assets/title/title-brush.ttf","assets/title/OFL.txt"])
+	# Exploration uses the small paper actors. The combat stage also needs
+	# the full-size cast and six followers, but not the old backdrop paintings.
+	var files := PackedStringArray(["project.godot","assets/title/zack.png","assets/title/title-brush.ttf","assets/title/OFL.txt"])
+	for key in preload("res://night_score.gd").TRACK.values():
+		files.append("assets/sound/"+key+".wav")
 	var small_art: Array = preload("res://gallery.gd").GOODS.values()
-	small_art.append_array(["cache","tapestry"])
+	small_art.append_array(["cache","tapestry","entourage"])
+	for cast in preload("res://gallery.gd").CAST.values(): small_art.append_array(cast)
 	for name_ in DirAccess.get_files_at("res://assets/night"):
 		if name_=="lettering.ttf" or (name_.get_extension()=="png" and (name_.begins_with("ui_") or name_.get_basename() in small_art)):
 			files.append("assets/night/"+name_)
 	for name_ in DirAccess.get_files_at("res://assets/soft"):
-		if name_.get_extension()=="png":
+		if name_.get_extension()=="png" and name_!="zack.png":
 			files.append("assets/soft/"+name_)
 	for folder in ["res://","res://core/"]:
 		for name_ in DirAccess.get_files_at(folder):

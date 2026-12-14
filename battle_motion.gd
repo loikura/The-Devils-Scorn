@@ -26,8 +26,8 @@ static func snapshot(b, history: Array) -> Dictionary:
 	return {"instance":b.get_instance_id(),"journal":b.journal.size(),"history":history.size(),
 		"actor":b.turn,"values":values,"rows":[b.living(0),b.living(1)],"poses":{}}
 
-static func entry(source: String, style: String, title := "") -> Dictionary:
-	return {"source":source,"style":style,"title":title,"aims":{},"start":0.,"fired":false,"posed":false}
+static func entry(source: String, style: String, title := "", cost := 1) -> Dictionary:
+	return {"source":source,"style":style,"title":title,"aims":{},"start":0.,"ap":cost}
 
 static func aim(shot: Dictionary, id: String) -> Dictionary:
 	if not shot.aims.has(id):
@@ -57,7 +57,7 @@ static func track(b, old: Dictionary, history: Array) -> Array:
 		var mode: String = {"defend":"ward","heal":"heal","eat":"heal","reload":"reload","bolt_door":"seal"}.get(family,"")
 		if family=="relic": mode=SKINS.get(via,"card")
 		if not mode.is_empty():
-			active=entry(first,mode,via if family=="relic" else "")
+			active=entry(first,mode,via if family=="relic" else "",2 if family=="bolt_door" else 1)
 			if family!="relic" or via not in ["余烬火柴","食盾蛾的蛹"]:
 				aim(active,target if family=="relic" and b.units.has(target) else first)
 			pieces.append(active)
@@ -66,7 +66,7 @@ static func track(b, old: Dictionary, history: Array) -> Array:
 			var source: String = names.get(row.get_slice("使用",0),"")
 			var skill := row.get_slice("使用",1).trim_suffix("。")
 			if not source.is_empty() and b.Skills.DATA.has(skill):
-				active=entry(source,SKINS.get(skill,"seal"),skill)
+				active=entry(source,SKINS.get(skill,"seal"),skill,b.Skills.DATA[skill][0])
 				pieces.append(active)
 				# Enemy support skills do not log a target. Never infer a victim by position.
 				if source==first and family.begins_with("skill") and not used:
@@ -99,10 +99,16 @@ static func track(b, old: Dictionary, history: Array) -> Array:
 		var separate:=false
 		if not active.is_empty() and active.title!="" and b.Skills.DATA.has(active.title):
 			separate=active.title not in b.Skills.OFFENSIVE or (not active.aims.is_empty() and active.title!="瘟云" and b.units[source].get("role")!="plague")
+		# Four-point finales have one hit per victim, followed by a possible
+		# ordinary one-point attack. Keep those two gestures separate.
+		if active.get("signature",false) and (active.style not in ["digits","ray"] or active.aims.has(victim)):
+			separate=true
 		if active.is_empty() or active.source!=source or marker!="" or separate:
 			var skin: String = marker if marker!="" else STRIKES.get(b.units[source].weapon,"slice")
-			if b.units[source].get("role",source)=="plague": skin="poison"
-			active=entry(source,skin)
+			if marker=="" and b.units[source].get("role",source)=="plague": skin="poison"
+			var signature:=marker!="" and marker!="bell"
+			active=entry(source,skin,"",4 if signature else 1)
+			if signature: active.signature=true
 			pieces.append(active)
 		marker=""
 		var struck:=aim(active,victim)
@@ -143,7 +149,9 @@ static func track(b, old: Dictionary, history: Array) -> Array:
 	# Multiple rapid impacts by the same source share a beat. The number is
 	# the sum of the reported losses, never multiplied by the combo label.
 	for shot in pieces:
-		if shot.aims.is_empty() and shot.source!="" and shot.title in ["翻找掩体","突然失踪","架盾","屏息待机","模仿姿势"]: aim(shot,shot.source)
+		# If a supporting move doesn't name an ally, show a casting sign
+		# only at the source. Do not guess who received the status.
+		if shot.aims.is_empty() and shot.source!="": aim(shot,shot.source)
 	return pieces
 
 static func edit(pieces:Array, from_rows:Array) -> Dictionary:
@@ -167,11 +175,15 @@ static func pulse(clip:Dictionary) -> Dictionary:
 		if t<0.: continue
 		if t>.66: continue
 		frame.visible.append(shot)
-		var weight:=sin(clampf(t/.343,0.,1.)*PI)
+		var ap:int=shot.ap
+		var emphasis:=clampf((ap-2.)/3.,0.,1.)
+		var weight:=sin(clampf(t/.343,0.,1.)*PI)*minf(.26+.205*ap,1.)
 		if weight>frame.strike:
 			frame.source=shot.source
 			frame.strike=weight if shot.style not in ["heal","ward","reload"] else weight*.29
 			frame.index=i
+		if ap>=3:
+			frame.focus=maxf(frame.focus,sin(clampf(t/.486,0.,1.)*PI)*emphasis)
 		if shot.style in ["heal","ward","miss","reload","feather"]: continue
 		var hard:=false
 		for id in shot.aims:
@@ -180,8 +192,7 @@ static func pulse(clip:Dictionary) -> Dictionary:
 			hard=true
 			var k:=clampf((t-.118)/.271,0.,1.)
 			frame.hurt[id]=maxf(frame.hurt.get(id,0.),sin(k*PI)*pow(1.-k,.41)*(1. if info.loss>0 else .22))
-		if hard:
-			frame.focus=maxf(frame.focus,sin(clampf(t/.461,0.,1.)*PI))
+		if hard and ap>=3:
 			var r:=clampf((t-.122)/.141,0.,1.)
-			frame.jump+=sin(r*PI*3.)*pow(1.-r,1.9)
+			frame.jump+=sin(r*PI*3.)*pow(1.-r,1.9)*emphasis
 	return frame

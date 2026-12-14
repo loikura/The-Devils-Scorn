@@ -219,19 +219,150 @@ static func flight(c,u:Vector2,v:Vector2,t:float,r:float,style:String,tone:Color
 			dart(c,p,end,r*(.028 if j!=1 else .084),Color(tone,a*.796))
 			if j==1: dart(c,p,end,r*.031,Color(PAPER,a))
 
+static func brush(c,style:String,hit:Dictionary,u:Vector2,v:Vector2,t:float,r:float,face:float,tone:Color) -> void:
+	# A one-point move reads as one decisive stroke. Keep the enemy and
+	# the number visible even when several basic hits resolve together.
+	if style in ["stone","chain"]: flight(c,u,v,t,r,style,tone)
+	if style=="ray" and t>.028 and t<.192:
+		var travel:=smoothstep(.028,.127,t)
+		var end:=u.lerp(v,travel)
+		var origin:=u.lerp(v,smoothstep(.073,.192,t))
+		dart(c,end,origin,2.3,Color(tone,.76))
+		c.draw_line(origin,end,PAPER,1.15,true)
+	if t<.07 or t>=.422:return
+	var k:=(t-.07)/.352
+	var a:=sin(pow(k,.64)*PI)
+	var p:=v-Y*r*k*.19
+	if hit.hits>0 and hit.loss==0:
+		shield(c,p,r*.43,face,a)
+		return
+	match style:
+		"heal":
+			for d in [X,Y]: c.draw_line(p-d*r*.29,p+d*r*.29,Color(tone,a),4.,true)
+		"ward": shield(c,p+X*r*.46*face,r*.61,face,a)
+		"reload","steal","card","seal","clock":
+			seal(c,p,r*.53,style,k,tone,a*.89)
+		"gust","feather":
+			feather(c,p,r*.49,-.81+.5*k,Color(tone,a))
+		"poison","decay":
+			for j in 3:
+				var q:=p+Vector2((j-1)*r*.281,-k*r*.61+.22*r*sin(j*2.))
+				c.draw_circle(q,r*.121,Color(tone,a*.64),true,-1,true)
+		"bell":
+			c.draw_arc(p,(.16+.63*k)*r,0.,TAU,36,Color(tone,a),1.9,true)
+		"slice","twin","chain":
+			slash(c,p,.80*r,face,-.61,k,tone,a)
+		_: pass
+	if hit.hits<=0:return
+	for n in mini(3,hit.hits):
+		var age:=clampf((t-.115-n*.055)/.186,0.,1.)
+		if age<=0. or age>=1.:continue
+		var origin:=p+Vector2(7.*n,-4.*n)
+		for j in 4:
+			var d:=X.rotated(j*1.57+.313*n+.252)
+			dart(c,origin+d*r*age*.19,origin+d*r*(.33+age*.36),2.1*(1.-age),Color(PAPER,1.-age))
+
+static func high_sign(c,shot:Dictionary,source:Dictionary,t:float,mono:bool) -> void:
+	if source.is_empty() or shot.ap<3 or t>.529:return
+	var k:=clampf(t/.529,0.,1.)
+	var a:=sin(pow(k,.716)*PI)
+	var p:Vector2=source.center
+	var r:=minf(102.,source.height*.40)
+	var tone:=Color.WHITE if mono else hue(shot.style,source.side==1)
+	if shot.get("signature",false) and shot.style=="chain":
+		for i in [-1,0,1]:
+			var caught:=p+Vector2(.19*i,-.10+.16*abs(i))*r
+			var anchor:=Vector2(caught.x+r*i*.56,0.)
+			c.draw_line(anchor,caught,Color(PAPER,.74*a),1.,true)
+			star(c,caught,6.,Color(BLOOD,a))
+	elif shot.style=="clock" and shot.ap==5:
+		# The watch grants an ally a full turn. The casting dial loses one
+		# revolution while the recipient's smaller hands wind forward.
+		var dia:=r*(.78+.49*smoothstep(.0,.79,k))
+		var ink:=Color(tone,.76*a)
+		c.draw_arc(p,dia,0.,TAU,64,ink,2.1,true)
+		c.draw_arc(p,dia*.936,0.,TAU,64,ink,1.,true)
+		for j in 48:
+			var d:=X.rotated(j*TAU/48.-.11*k)
+			var hour:=j%4==0
+			c.draw_line(p+d*dia*.936,p+d*dia*(.791 if hour else .889),ink,2. if hour else 1.,true)
+		for j in 2:
+			var d:=X.rotated(-PI*.5-k*TAU*(1. if j==0 else .25))
+			dart(c,p,p+d*dia*(.89 if j==0 else .59),2.8,Color(PAPER,a))
+		star(c,p,8.,Color(tone,a))
+	elif shot.style=="card":
+		for i in [-1,1]:
+			var q:=p+Vector2(i*(.31+.36*k),-.21-.51*k)*r
+			feather(c,q,r*.253,-1.54+i*.27,Color(tone,a))
+	else:
+		wash(c,p,Vector2.ONE*r*1.48,Color(tone,a*.25))
+
+static func signature(c,style:String,p:Vector2,r:float,t:float,mono:bool) -> void:
+	if t<=0. or t>.44:return
+	var k:=t/.44
+	var alpha:=sin(pow(k,.58)*PI)
+	var white:=Color(PAPER,alpha)
+	match style:
+		"hammer":
+			# A press bears down, then stops at the line of impact.
+			var head:=p-Y*r*1.85*(1.-smoothstep(.0,.128,t))
+			c.draw_line(head-X*r*.77,head+X*r*.77,Color(INK,alpha),6.,true)
+			c.draw_line(head-X*r*.73,head+X*r*.73,Color(Color.WHITE,alpha),2.,true)
+			for i in range(-3,4):
+				var a:=head+X*r*i*.21
+				c.draw_line(a-Y*4.,a-Vector2(.105,.22)*r,Color(INK,alpha),4.,true)
+		"clock":
+			# The ring itself turns upside down as the two positions switch.
+			var orbit:=PackedVector2Array()
+			for i in 57:
+				var delta:=Vector2(cos(i*TAU/56.),.398*sin(i*TAU/56.))
+				orbit.append(p+delta.rotated(k*PI)*r*1.15)
+			c.draw_polyline(orbit,Color(SUN,alpha),2.,true)
+			c.draw_circle(orbit[0],5.,white,true,-1,true)
+		"digits":
+			var tint:=Color(JADE,alpha)
+			for column in [-1,1]:
+				for i in 4:
+					var point:=p+Vector2(.86*column,(i-2)*.36+(.6*k-.19))*r
+					if (i+column+int(k*6.))%3==0:
+						c.draw_line(point-Y*6.,point+Y*6.,tint,2.,true)
+					else:
+						c.draw_circle(point,4.2,tint,false,1.8,true)
+		"ray":
+			var h:=smoothstep(.01,.13,t)
+			var tip:=p+Y*r*(h*2.42-1.92)
+			var eye:=tip-Vector2(.12,1.68)*r
+			var trail:=PackedVector2Array()
+			for j in 18:
+				var f:=j/17.
+				trail.append(eye+Vector2(r*.43*sin(f*6.+k*3.)*f,-f*r*1.82))
+			c.draw_polyline(trail,Color(BLOOD,alpha),1.7,true)
+			c.draw_line(eye,tip,white,2.4,true)
+			c.draw_circle(eye,3.6,white,false,1.5,true)
+	if mono and style=="hammer":
+		for side:float in [-1.,1.]:
+			var base:=p+X*r*.77*side
+			dart(c,base,base+Vector2(.55*side,.12)*r,3.,Color(INK,alpha))
+
 static func effect(c,shot:Dictionary,aim:Dictionary,source:Dictionary,dest:Dictionary,t:float,mono:bool) -> void:
 	var style:String=shot.style
 	if style=="miss": return
 	var face:float=1. if source.get("side",0)==0 else -1.
 	var tone:=Color.WHITE if mono else hue(style,face<0)
 	var center: Vector2 = dest.center
-	var r:=clampf(dest.height*.34,34.,111.)
+	var r:=clampf(dest.height*.34,42.,105.)*minf(.51+shot.ap*.119,1.11)
 	var from:Vector2=source.get("center",center)
 	if center.x!=from.x:
 		var hand:Vector2=source.get("hand",from)
 		if (center.x-from.x)*face>0. and absf(center.x-hand.x)>r*.351: from=hand
 		face=signf(center.x-from.x)
-	if style=="steal": flight(c,center,from,t,r,style,tone)
+	if shot.ap<=1:
+		brush(c,style,aim,from,center,t,r,face,tone)
+		return
+	var signature_move:bool=shot.get("signature",false)
+	if signature_move and style!="chain":
+		signature(c,style,center,r,t,mono)
+	elif style=="steal": flight(c,center,from,t,r,style,tone)
 	else: flight(c,from,center,t,r,style,tone)
 	var k:=clampf((t-.069)/.489,0.,1.)
 	if k<=0. or k>=1.:return
@@ -241,7 +372,7 @@ static func effect(c,shot:Dictionary,aim:Dictionary,source:Dictionary,dest:Dicti
 	var marked:=style in ["clock","bell","steal","card","seal","reload","digits"]
 	if marked or style in ["heal","ward","feather","gust","poison","decay"]:
 		wash(c,p,Vector2.ONE*r*1.44,Color(tone,a*.293))
-	if marked:
+	if marked and not (signature_move and style=="clock"):
 		seal(c,p,r*(.368+rise*.417),style,k,tone,a)
 	elif style=="ward":
 		p.x+=face*r*.628
@@ -281,17 +412,17 @@ static func effect(c,shot:Dictionary,aim:Dictionary,source:Dictionary,dest:Dicti
 				var z:=r*.142*(1.-progress)*(.71+.41*cos(j))
 				dart(c,q,q+d*z*2.,z*.74,Color("#633544",1.-progress))
 				dart(c,q+d*z*1.713,q-d*z*.512,z*.48,Color(PAPER,a))
-		elif style=="ray":
+		elif style=="ray" and not signature_move:
 			for j in 4:
 				var a0:=j*PI*.5+.186+progress*.52
 				c.draw_arc(impact,r*(.416+.512*progress),a0,a0+1.336,18,Color(ink,a),2.4,true)
 				var ray:=X.rotated(a0)
 				dart(c,impact+ray*r*.521,impact+ray*r*(.961+.329*progress),r*.029,Color(PAPER,a))
-		elif style not in ["poison","decay","card","clock","seal","bell","digits"]:
+		elif style not in ["poison","decay","card","clock","seal","bell","digits","ray"]:
 			var angle:float=[-.703,.534,-.31][n]
 			slash(c,impact,r*1.072,face,angle,progress,ink,1.-progress*progress)
 			if style=="twin": slash(c,impact,r*.835,face,.72,(progress-.155)*1.16,ink,a)
-		sparks(c,impact,r*(1.226 if aim.fell else .833),progress,ink,not blocked)
+		sparks(c,impact,r*(1.13 if aim.fell else .77),progress,ink,shot.ap>=3 and not blocked)
 	if aim.fell:
 		for j in 9:
 			var d:=X.rotated(j*2.323)
@@ -345,6 +476,7 @@ static func draw(c,clip:Dictionary,state:Dictionary,marks:Dictionary,prefs,mono:
 	for shot in state.visible:
 		var t:float=clip.clock-shot.start
 		var source:Dictionary=marks.get(shot.source,{})
+		high_sign(c,shot,source,t,mono)
 		if shot.title!="" and shot.style!="miss" and t<.427: title=shot.title
 		for id in shot.aims:
 			if not marks.has(id):continue
