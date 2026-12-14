@@ -1,6 +1,8 @@
 extends Node3D
 ## All surfaces are built to scale. Door, benches, grave clusters and exterior
 ## use the very same bounds as the navigator. Y is in metres, not pixels.
+const Glass=preload("res://chapel_glass.gd")
+const Gallery=preload("res://gallery.gd")
 const Clay=preload("res://paper_kiln.gd")
 const Dye=preload("res://chapel_medium.gdshader")
 const Light=preload("res://chapel_wisp.gdshader")
@@ -10,7 +12,7 @@ const LAMPS:=[Vector4(-1.97,2.5,.62,1.75),Vector4(1.97,2.5,.62,1.75),
 	Vector4(2.02,1.62,17.14,1.4),Vector4(-1.65,1.71,20.18,1.62),
 	Vector4(-1.19,2.28,-11.48,1.85),Vector4(1.19,2.28,-11.48,1.85),
 	Vector4(-3.69,2.2,-7.35,1.27),Vector4(3.69,2.2,-7.35,1.27),
-	Vector4(-1.53,1.71,-3.08,1.3),Vector4(1.53,1.71,-3.08,1.3),Vector4(0,1.49,10.4,1.46)]
+	Vector4(-1.53,1.71,-3.08,1.3),Vector4(1.53,1.71,-3.08,1.3),Vector4(.81,1.18,9.05,1.46)]
 const CLUSTERS:=[Vector2(-7.65,16.15),Vector2(-3.75,15.54),Vector2(-6.95,12.52),Vector2(-7.6,8.04),Vector2(-6.41,5.36),Vector2(-1.17,7.5),Vector2(1.55,11.42),Vector2(-1.55,12.32),Vector2(6.72,13.74),Vector2(4.24,16.88),Vector2(7.12,5.2),Vector2(7.82,10.55)]
 const TREES:=[Vector2(-6.11,17.86),Vector2(5.67,15.25),Vector2(-6.38,9.99),Vector2(6.9,8.17),Vector2(-3.72,4.2),Vector2(5.17,3.13),Vector2(3.73,18.54),Vector2(-4.23,21.57),Vector2(.64,8.84)]
 const STONE:="474251"
@@ -40,12 +42,18 @@ var m=Clay.new(8876)
 var obstacles:Array[Rect2]=[]
 static var library:={}
 var baking:=[]
+var yard_spots:Array[MeshInstance3D]=[]
 var wisp_material:ShaderMaterial
+var night:Environment
+var lamps := LAMPS.duplicate()
 
 static func build(low:bool,fight:bool)->Node3D:
 	var root:=new()
 	root.pixel=low
 	root.battle=fight
+	if fight:
+		root.lamps[9]=Vector4(-4.77,2.2,-6.43,1.27)
+		root.lamps[10]=Vector4(4.77,2.2,-6.43,1.27)
 	root.m.lookout=true
 	root.name="Chapel"
 	root.assemble()
@@ -58,11 +66,16 @@ func dye(group:String)->ShaderMaterial:
 	if medium.has(group):return medium[group]
 	var mat:=ShaderMaterial.new()
 	mat.shader=Dye
+	mat.set_shader_parameter("rose",Gallery.texture("rose_window"))
+	mat.set_shader_parameter("lancet",Gallery.texture("glass_stag"))
+	mat.set_shader_parameter("ashlar",Gallery.texture("slate"))
+	mat.set_shader_parameter("seating",group=="carpet")
+	mat.set_shader_parameter("courtyard",group=="yard")
 	mat.set_shader_parameter("pixel",pixel)
 	mat.set_shader_parameter("distant",group=="skyline")
-	mat.set_shader_parameter("hearth",PackedVector4Array(LAMPS))
-	mat.set_shader_parameter("reveal",group not in ["lawns","tiles","carpet","skyline"] and not battle)
-	mat.set_shader_parameter("outside",group in ["lawns","yard","folk","skyline","grass"])
+	mat.set_shader_parameter("hearth",PackedVector4Array(lamps))
+	mat.set_shader_parameter("reveal",group not in ["lawns","tiles","carpet","skyline","lights","latch"] and not battle)
+	mat.set_shader_parameter("outside",group in ["lawns","yard","folk","skyline","grass","thorns"])
 	mat.set_shader_parameter("floor_tile",group=="tiles")
 	mat.set_shader_parameter("lawn",group=="lawns")
 	mat.set_shader_parameter("shake",group=="grass")
@@ -77,7 +90,8 @@ func assemble()->void:
 	var env:=WorldEnvironment.new()
 	var sky:=Environment.new()
 	sky.background_mode=Environment.BG_COLOR
-	sky.background_color=Color("2c3b57")
+	sky.background_color=Color("182037")
+	night=sky
 	env.environment=sky
 	add_child(env)
 	# Reuse immutable mesh resources on preview switches. The two render
@@ -105,24 +119,24 @@ func assemble()->void:
 		for g in [Vector2(-3.82,15.74),Vector2(1.55,11.37),Vector2(-1.12,7.55),Vector2(6.78,13.7)]:
 			ghost(g)
 	lights()
-	for l in LAMPS:
+	for l in lamps:
 		if battle and l.z>0:continue
 		glow(Vector3(l.x,l.y,l.z),1.48,Color("ff9b46"),.42)
 		glow(Vector3(l.x,l.y,l.z),.42,Color("ffd385"),.82)
-	for i in (26 if battle else 96):
+	for i in (32 if battle else 112):
 		var p:=Vector3(m.r(-5.,5.),m.r(.1,3.9)+Sill,m.r(-12.7,-1.2))
 		if not battle and i>=26:p=Vector3(m.r(-9.,9.),m.r(.28,4.),m.r(.3,22.6))
 		glow(p,m.r(.036,.124),Color("ffcf87") if i%3==0 else Color("a7dcff"),.68,true)
 
 func lights()->void:
 	var i:=0
-	for l in LAMPS:
+	for l in lamps:
 		i+=1
 		if battle and l.z>0:continue
 		m.save(Vector3(l.x,l.y,l.z))
-		if i<=7:
+		if i<=7 or i==14:
 			var h:float=l.y-Sill if i<=2 else l.y
-			m.drum(0,-h*.53,0,.098,h*.86,.098,IRON)
+			m.drum(0,-h*.50,0,.098,h*.96,.098,IRON)
 			m.drum(0,-h+.13,0,.39,.25,.39,STONE,.71,8)
 			m.drum(0,-.26,0,.43,.09,.43,GLINT,.77,6)
 			m.drum(0,0,0,.271,.43,.27,LIT,.98,6)
@@ -131,11 +145,14 @@ func lights()->void:
 			for s in [-1,1]:
 				m.bar(Vector3(s*.151,-.23,-.044),Vector3(s*.17,.23,-.044),.021,IRON)
 		else:
-			m.drum(0,-.41,0,.094,.73,.094,GLINT,.7)
+			var length_:float=l.y-Sill-.267
+			m.drum(0,-.267-length_*.5,0,.094,length_,.094,GLINT,.7)
+			m.drum(0,-.267-length_+.049,0,.37,.124,.37,GLINT,.49)
 			m.drum(0,-.27,0,.39,.09,.39,GLINT,1.32)
 			for x in [-.1,0.,.1]:
 				candle(x,-.27,.0,.223-absf(x)*.96)
 		m.restore()
+		if i==7 and not battle: finish("yard_lamps")
 	finish("lights")
 	
 func candle(x:float,y:float,z:float,h:float)->void:
@@ -152,6 +169,7 @@ func glow(p:Vector3,w:float,color:Color,alpha:float,dust:=false)->void:
 	var quad:=QuadMesh.new()
 	quad.size=Vector2(w,w)
 	vis.position=p
+	if p.z>0.:yard_spots.append(vis)
 	vis.mesh=quad
 	vis.extra_cull_margin=1.2
 	vis.material_override=wisp_material
@@ -176,47 +194,10 @@ func spire(x:float,y:float,z:float,h:float,w:float)->void:
 	m.ball(x,y+h,z,.14,.2,.14,GOLD)
 	cross(x,y+h+.23,z,.35,GLINT)
 
-func rose(y:float,z:float,r:float)->void:
-	m.save(Vector3(0,y,z),r)
-	m.coin(0,0,0,2.19,2.19,.14,BLACK,36)
-	m.coin(0,0,.073,2.02,2.02,.069,"4f65ec",40)
-	for size_ in [1.145,1.035,.92,.236]:
-		m.arc(0,0,.088,size_,size_,.036,HIGH,0,TAU,36)
-	m.arc(0,0,.119,.977,.977,.019,GOLD,0,TAU,36)
-	for i in 12:
-		m.save(Vector3.ZERO,1.,0,i*TAU/12.)
-		var col:String=["ff678b","ab82fa","ce5cef","688eff"][i%4]
-		m.tri(Vector3(0,.112,.124),Vector3(-.162,.604,.124),Vector3(.162,.604,.124),col)
-		m.tri(Vector3(0,.869,.124),Vector3(-.162,.604,.124),Vector3(.162,.604,.124),col)
-		m.arc(0,.63,.15,.142,.267,.022,LINE,0,TAU,14)
-		m.bar(Vector3(0,.243,.132),Vector3(-.166,.581,.132),.021,GLINT)
-		m.coin(0,.65,.132,.095,.117,.054,LIT,6)
-		m.box(0,1.063,.059,.106,.214,.19,GLINT)
-		m.restore()
-	m.coin(0,0,.123,.433,.433,.067,LIT,16)
-	m.arc(0,0,.163,.194,.194,.017,LINE,0,TAU,20)
-	cross(0,0,.183,.275,IRON)
-	m.restore()
-
 func arch(x:float,y:float,z:float,r:float,h:float,w:float,paint:String)->void:
 	for sign_ in [-1,1]:
 		m.box(x+sign_*r,y+h*.5,z,w,h,w,paint)
 		m.arc(x-sign_*.45*r,y+h,z,1.45*r,r*1.32,w*.52,paint,0. if sign_>0 else acos(-.45/1.45),acos(.45/1.45) if sign_>0 else PI,9)
-
-func lancet(x:float,z:float,tall:=2.59)->void:
-	m.save(Vector3(x,1.12,z))
-	arch(0,0,0,.693,tall-.86,.191,LINE)
-	m.box(0,(tall-.86)*.5,0,1.28,tall-.86,.099,"555298")
-	m.tri(Vector3(-.64,tall-.86,.045),Vector3(.64,tall-.86,.045),Vector3(0,tall-.049,.045),"7d63f3")
-	for i in 3:
-		var pane:=i*.414-.414
-		var u:=tall-.8-absf(pane)*.45
-		m.box(pane,u*.5,.052,.31,u,.102,"697eeb" if i==1 else "c04478")
-		m.arc(pane,u,.11,.149,.3,.028,IRON,0.,PI,8)
-		m.box(pane,u*.54,.119,.235,.235,.069,GOLD,PI*.25)
-		for j in 5:m.box(pane,.17+j*.235,.11,.28,.03,.063,LINE)
-	m.box(0,-.074,.049,1.86,.162,.33,HIGH)
-	m.restore()
 
 func nave()->void:
 	# An open arch through the complete facade. Every mass has a back face.
@@ -226,16 +207,10 @@ func nave()->void:
 	for side in [-1,1]:
 		var group:="west" if side<0 else "east"
 		m.save(Vector3(5.55*side,0,-6.7),1.,-PI*.5*side)
-		m.box(0,2.91,0,13.41,5.82,.35,STONE)
+		Glass.lancets(m,-6.705,6.705,[-4.785,1.595] if side>0 else [-1.595,4.785],2.92,.35,5.82)
 		for y in [.17,.77,4.56,5.46,5.8]:
 			m.box(0,y,0,13.58,.165,.594,LINE)
 			m.box(0,y+.096,0,13.48,.04,.582,HIGH)
-		for i in 4:
-			var u:=i*3.19-4.785
-			lancet(u,.176)
-			m.save(Vector3(u,0,-.176),1.,PI)
-			lancet(0,0.)
-			m.restore()
 		for i in 5:
 			var a:=i*3.19-6.38
 			m.drum(a,2.9,.154,.64,5.8,.64,"504d5b",.96,8)
@@ -244,16 +219,17 @@ func nave()->void:
 				m.box(a,y,-.12,.782,.208,1.32,HIGH)
 		m.restore()
 		finish(group)
-	m.box(0,3.12,-13.35,11.74,6.24,.351,STONE)
+	m.save(Vector3(0,0,-13.35))
+	Glass.lancets(m,-5.87,-1.87,[-2.807],3.73,.41,6.24)
+	Glass.lancets(m,1.87,5.87,[2.807],3.73,.41,6.24)
+	Glass.round_light(m,3.394,1.62,1.87,0.,6.24,.41,true)
+	m.restore()
 	for s in [-1,1]:
 		m.box(s*3.524,2.74,-13.12,.63,5.48,.421,LINE)
-		lancet(s*2.43,-13.12,3.646)
-		lancet(s*4.48,-13.12,3.646)
-		for j in range(6):
-			m.box(s*(3.51+.278*j),1.26+.174*j,-12.56,.185,2.52+.346*j,.213,GLINT if j%3==0 else STONE)
-			m.box(s*(3.51+.278*j),2.5+.342*j,-12.56,.224,.084,.251,HIGH)
+		for j in range(5):
+			m.box(s*(3.55+.178*j),1.26+.174*j,-12.56,.185,2.52+.346*j,.213,GLINT if j%3==0 else STONE)
+			m.box(s*(3.55+.178*j),2.5+.342*j,-12.56,.224,.084,.251,HIGH)
 	m.tri(Vector3(-5.5,5.72,-13.32),Vector3(5.5,5.72,-13.32),Vector3(0,9.,-13.32),STONE)
-	rose(3.394,-13.03,1.645)
 	for s in [-1,1]:
 		m.box(s*1.878,3.8,-12.63,.369,7.,.36,LINE)
 		m.box(s*1.871,4.112,-12.49,.079,6.2,.169,GLINT)
@@ -275,7 +251,10 @@ func nave()->void:
 func front()->void:
 	if battle:return
 	for s in [-1,1]:
-		m.box(s*3.354,3.08,0,4.683,6.16,.51,STONE)
+		m.save(Vector3.ZERO,1.,0. if s==1 else PI)
+		Glass.lancets(m,1.7,5.696,[3.164],3.51,.51,6.16)
+		Glass.fill(m,1.012,1.7,0,2.14,.51)
+		m.restore()
 		m.box(s*4.981,3.493,0,1.74,6.986,1.41,LINE)
 		m.box(s*4.981,3.52,.213,1.56,7.04,1.205,STONE)
 		for y in [.198,.639,3.923,5.761,6.953]:
@@ -287,9 +266,9 @@ func front()->void:
 		spire(s*4.981,6.973,.0,5.012,1.693)
 		m.box(s*2.161,3.25,.285,.587,6.5,.66,LINE)
 		m.box(s*2.161,3.26,.637,.25,6.52,.15,HIGH)
-		lancet(s*3.177,.266,3.5)
-		lancet(s*4.981,.83,2.729)
-		lancet(s*4.981,.84,2.13)
+		for slot in [-.225,.225]:
+			m.box(s*4.981+slot,2.586,.857,.234,2.456,.099,BLACK)
+			m.box(s*4.981+slot,2.714,.912,.05,1.67,.016,GLINT)
 		for j in range(7):
 			m.box(s*(2.74+j*.413),.43,.318,.328,.461,.13,LINE)
 		m.box(s*3.02,.79,.45,2.361,.19,.526,HIGH)
@@ -298,13 +277,14 @@ func front()->void:
 			m.box(s*1.297,a,.478,.53,.21,.53,GLINT)
 		m.beam(Vector3(2.083*s,1.9,.65),Vector3(0,3.907,.65),.191,.216,HIGH)
 		spire(s*2.161,6.406,.338,2.16,.64)
-	m.box(0,4.151,0,2.14,4.018,.487,STONE)
-	m.tri(Vector3(-5.41,6.094,.239),Vector3(5.41,6.094,.239),Vector3(0,9.09,.239),STONE)
+	Glass.round_light(m,5.376,1.405,1.7,2.14,7.15,.51,false)
+	for side in [-1.,1.]:
+		m.quad(Vector3(1.7*side,6.156,.241),Vector3(5.41*side,6.156,.241),Vector3(3.59*side,7.15,.241),Vector3(1.7*side,7.15,.241),STONE)
+	m.tri(Vector3(-3.59,7.15,.24),Vector3(3.59,7.15,.24),Vector3(0,9.09,.24),STONE)
 	m.box(0,2.127,.241,2.034,.265,.36,LINE)
 	arch(0,0,.384,1.04,1.785,.219,LINE)
 	arch(0,0,.437,1.268,1.785,.186,HIGH)
 	arch(0,0,.477,1.139,1.785,.066,GLINT)
-	rose(5.376,.391,1.452)
 	cross(0,7.679,.338,.962,GOLD)
 	for s in [-1,1]:
 		m.beam(Vector3(5.807*s,5.934,.47),Vector3(.0,9.221,.47),.25,.265,HIGH)
@@ -455,10 +435,13 @@ func yard()->void:
 	# a full rotation. No camera-facing scenic card is used.
 	for i in 76:
 		var a:=i*TAU/76.
-		m.save(Vector3(sin(a)*m.r(14.,23.),0.,cos(a)*m.r(17.,24.)+8.))
-		var h:float=m.r(3.37,9.21)
+		# Keep the skyline outside the apse, including the canopy radius.
+		m.save(Vector3(sin(a)*m.r(16.,23.),0.,cos(a)*m.r(25.,29.)+8.))
+		var h:float=m.r(3.37,8.51)
 		m.drum(0,h*.5,0,.429,h,.436,LINE,.3,6)
-		m.drum(0,h*.82,0,m.r(1.06,2.43),h*1.46,m.r(1.43,2.73),"212636",.04,7)
+		for j in 6:
+			var rad:float=m.r(1.93,3.62)*(1.-.133*j)
+			m.drum(m.r(-.16,.16),h*(.39+.131*j),0,rad,h*.51,rad*.8,"1a2431",.084,8)
 		m.restore()
 	for i in range(36):
 		m.save(Vector3(0,0,8.),1.,TAU*i/36.)
@@ -466,7 +449,28 @@ func yard()->void:
 		m.box(2.491,2.376,26.,.776,5.,1.415,LINE)
 		arch(0,1.962,26.,2.267,2.161,.473,STONE)
 		m.restore()
+	# Close the distant horizon with uneven clustered slate roofs.
+	for i in 64:
+		m.save(Vector3(0,0,8.),1.,TAU*i/64.)
+		var a0:float=m.r(4.6,13.2)
+		var w0:float=m.r(3.2,5.3)
+		m.box(.0,a0*.5,32.,w0,a0,4.,"2f3044")
+		m.box(.68,a0+.9,32.,.37,3.025,.43,LINE)
+		m.drum(0.,a0+1.07,32.,w0*1.39,2.15,5.61,"202538",.046,4)
+		for j in 3:m.box(j*.6-.6,a0-1.47,29.97,.19,.88,.084,GLINT if i%3==0 else LINE)
+		m.restore()
 	finish("skyline")
+	# Fences and brambles make a foreground plane on both sides of the gate.
+	for side in [-1.,1.]:
+		for i in 17:
+			var x0:float=side*m.r(2.49,13.1)
+			var z0:float=m.r(23.5,28.4)
+			m.save(Vector3(x0,0,z0),m.r(.76,1.52),m.r(-.28,.18))
+			headstone(0.,0.,1.26,true)
+			m.restore()
+		for i in 9:tree(side*m.r(4.,13.65),m.r(23.2,28.7),m.r(.64,1.71))
+		for i in 15:tree(side*m.r(10.5,17.6),m.r(0.,24.),m.r(1.12,2.28))
+	finish("thorns")
 
 func headstone(x:float,z:float,s:float,carved:bool)->void:
 	m.save(Vector3(x,0,z),s,0.,m.r(-.142,.142))
@@ -487,7 +491,7 @@ func tree(x:float,z:float,s:float)->void:
 	m.shade(0,0,2.41,1.814,.68)
 	for j in range(6):
 		m.bar(Vector3(0,.319,0),Vector3(.769*sin(j),.028,.737*cos(j)),.151,LINE,5,.19)
-	branch(Vector3(0,-.13,0),Vector3(.242,1.776,.115),.306,4)
+	branch(Vector3(0,-.13,0),Vector3(.242,1.776,.115),.264,5)
 	m.restore()
 
 func branch(a:Vector3,v:Vector3,width:float,layers:int)->void:
@@ -495,7 +499,7 @@ func branch(a:Vector3,v:Vector3,width:float,layers:int)->void:
 	m.bar(a,b,width,m.pick(["252332","2b2330","292937"]),6,.63 if layers>0 else .03)
 	if layers<=0:return
 	for j in 2:
-		var t0:float=m.r(-.637,.403)+j*3.12
+		var t0:float=m.r(-.637,.403)+j*3.12+v.x*.85+v.z*1.2
 		var flat:float=m.r(.21,1.1)
 		var child:=Vector3(sin(t0)*flat,m.r(.287,.89),cos(t0)*flat).normalized()*v.length()*m.r(.61,.866)
 		branch(b,child,width*.627,layers-1)
@@ -527,15 +531,29 @@ func ghost(g:Vector2)->void:
 	var shade:=Node3D.new()
 	add_child(shade)
 	shade.position=Vector3(g.x,0.,g.y-.12)
-	m.ball(0,.21,0,.549,.579,.431,"78cbff",0.,10)
-	m.drum(0,-.029,0,.585,.46,.393,"83cfff",.786)
-	for i in 3:m.ball((i-1)*.182,-.241,0,.224,.29,.314,"75bcfc",0.,7)
-	for s in [-1,1]:
-		m.ball(s*.115,.213,.196,.068,.119,.052,LINE)
-		m.ball(s*.267,.072,.09,.159,.211,.161,"8de2fe",s*.54)
-	m.ball(0,.12,.209,.061,.073,.049,LINE)
-	finish("folk",shade)
+	var figure:=Sprite3D.new()
+	figure.texture=Gallery.texture("page_boy")
+	figure.pixel_size=1.02/figure.texture.get_height()
+	figure.texture_filter=BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	figure.billboard=BaseMaterial3D.BILLBOARD_ENABLED
+	figure.modulate=Color(.78,.84,1.,.96)
+	figure.shaded=false
+	shade.add_child(figure)
 	ghosts.append(shade)
+
+func page_boy()->Node3D:
+	ghost(Vector2(-1.,18.82))
+	var boy:Node3D=ghosts.pop_back()
+	boy.position.y=1.03
+	boy.scale=Vector3.ONE*1.28
+	boy.get_child(0).modulate=Color(.96,.97,1.,1.)
+	return boy
+
+func pulse(index:int, intensity:float)->void:
+	if not medium.has("carpet"): return
+	var point:Vector2=[Vector2(-3.95,-9.7),Vector2(-3.95,-11.47),Vector2(-3.95,-7.93),Vector2(3.95,-9.916)][clampi(index,0,3)]
+	for key in ["carpet","tiles","latch"]:
+		if medium.has(key): medium[key].set_shader_parameter("knock",Vector3(point.x,point.y,intensity))
 
 func tick(delta:float,cam:Camera3D,focus:Vector3,within:bool,unlatched:bool,aspect:float)->void:
 	t+=delta
@@ -545,20 +563,24 @@ func tick(delta:float,cam:Camera3D,focus:Vector3,within:bool,unlatched:bool,aspe
 	var inside:=within or battle
 	var fade:=1. if inside or (focus.z<1.8 and absf(focus.x)<2.31) else 0.
 	cut=move_toward(cut,fade,delta*3.61) if t>delta else fade
+	night.background_color=Color("232944").lerp(Color("04030a"),cut)
 	portal=move_toward(portal,1. if focus.z<2.77 and focus.z> -2.4 and absf(focus.x)<2.15 else 0.,delta*3.2)
 	opened=move_toward(opened,1. if unlatched else 0.,delta*2.14)
 	if tomb:tomb.rotation.x=opened*1.468
 	for i in door.size():door[i].rotation.y=(1. if i==0 else -1.)*portal*1.515
+	for light in yard_spots: light.visible=cut<.6
 	for i in ghosts.size():
 		var age:=fmod(t+float(i)*4.33+1.31,17.)
-		ghosts[i].visible=age<4.42
+		ghosts[i].visible=age<4.42 and cut<.6
 		if age<4.42:
 			ghosts[i].position.y=-.42+1.93*smoothstep(0.,1.26,age)*(1.-smoothstep(3.17,4.42,age))+.049*sin(4.*age)
 			ghosts[i].rotation.y=cam.rotation.y
 	for group in medium:
 		var mat:ShaderMaterial=medium[group]
 		var opacity:=1.
+		mat.set_shader_parameter("interior",cut)
 		if group=="roof":opacity=1.-cut
+		elif group=="yard_lamps": opacity=1.-cut
 		elif group in ["leaves","facade"]:opacity=1.-cut*smoothstep(.012,.22,camera_axis.z)
 		elif group=="apse":opacity=1.-cut*smoothstep(.012,.22,-camera_axis.z)
 		elif group=="west":opacity=1.-cut*smoothstep(.012,.22,-camera_axis.x)

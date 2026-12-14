@@ -12,6 +12,10 @@ var bell_clear := false
 var streak := 0
 var resolved := {}
 var swift := {}
+var chapter_guardian := ""
+
+func must_defeat(place: String) -> bool:
+	return chapter_guardian != "" and place in ["gate","toll","bell_warden"]
 
 func may_flee(place: String) -> bool:
 	return place != "boss" and not swift.has(place)
@@ -46,6 +50,7 @@ func _init(run_seed: int) -> void:
 func choices(game) -> Dictionary:
 	var place: String = game.road.npc
 	var out := {"creature_fight":"动手","road_leave":"退回驿道"}
+	if must_defeat(place): return out
 	if place == "imp":
 		out.road_leave = "让它继续数东西，离开"
 		if game.rules_version>=16 and game.chapters and game.road.finale=="" and not shared_bread and "干粮" in game.members[game.road.speaker].items:

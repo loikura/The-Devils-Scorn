@@ -3,15 +3,18 @@ extends RefCounted
 const Run = preload("res://core/run.gd")
 
 static func restore(record: Dictionary) -> Dictionary:
-	if record.get("version") not in [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, Run.REPLAY_VERSION, 14, 15, 16, Run.STORY_VERSION] or typeof(record.get("seed")) != TYPE_INT or typeof(record.get("actions")) != TYPE_ARRAY:
+	if record.get("version") not in [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, Run.REPLAY_VERSION, 14, 15, 16, 17, Run.STORY_VERSION] or typeof(record.get("seed")) != TYPE_INT or typeof(record.get("actions")) != TYPE_ARRAY:
 		return {"error": "Invalid replay header"}
 	var item = record.get("pledge","")
 	if typeof(item) != TYPE_STRING or (item != "" and Run.Characters.slot(item) != "accessory"): return {"error":"Invalid pawn ticket"}
-	var game = Run.new(record.seed,item,record.version >= 14)
+	var game = Run.new(record.seed,item,record.version >= 14,record.version)
 	game.rules_version = record.version
 	for index in record.actions.size():
 		var id = record.actions[index]
 		# Arrivals imply walking along the unlocked road; per-frame inputs are omitted.
+		if record.version >= 18 and typeof(id) == TYPE_STRING and id.begins_with("visit:"):
+			if not game.advance_at(id.trim_prefix("visit:")): return {"error":"Invalid stop at index %d" % index}
+			continue
 		if typeof(id) == TYPE_STRING and game.stage == Run.Stage.FORK and id.begins_with("visit:"):
 			var fork_stop: String = id.trim_prefix("visit:")
 			if game.road.fork_map.accessible(fork_stop): game.road.fork_map.x = game.road.fork_map.STOPS[fork_stop]

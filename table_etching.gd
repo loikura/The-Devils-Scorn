@@ -1,6 +1,7 @@
 extends RefCounted
 ## Small pieces of the same printed deck, drawn in local ink coordinates.
 const Items = preload("res://core/table_items.gd")
+const Pixels = preload("res://future/pixel_props.gd")
 const Cards = preload("res://core/table_cards.gd")
 const INK := Color("#271d28")
 const GOLD := Color("#ddb678")
@@ -90,7 +91,9 @@ func panel(rect: Rect2, tint: Color, radius := 5., edge := Color.TRANSPARENT, wi
 	if not styles.has(key):
 		var box := StyleBoxFlat.new()
 		box.bg_color = tint
-		box.set_corner_radius_all(roundi(radius))
+		box.anti_aliasing=false
+		box.corner_detail=2
+		box.set_corner_radius_all(mini(roundi(radius),7))
 		if edge.a:
 			box.set_border_width_all(width)
 			box.border_color = edge
@@ -125,11 +128,11 @@ func bat(c: Vector2, radius: float, ink: Color) -> void:
 	diamond(c+Vector2(0,radius*.45),radius*.12,radius*.19,RUBY)
 
 func print_actor(center: Vector2, span: Vector2, id: String, enabled: bool) -> void:
-	var portrait: Texture2D = preload("res://ink_actor.gd").portrait(id)
+	var portrait: Texture2D = Pixels.portrait(id)
 	if not portrait: return
 	var dimensions := portrait.get_size()
 	dimensions *= minf(span.x/dimensions.x,span.y/dimensions.y)
-	canvas.draw_texture_rect(portrait,Rect2(center-dimensions*.5,dimensions),false,Color.WHITE if enabled else Color("#928989"))
+	canvas.draw_texture_rect(portrait,Rect2((center-dimensions*.5).round(),dimensions.round()),false,Color.WHITE if enabled else Color("#928989"))
 
 func text(at: Vector2, words: String, width: float, height: int, tint: Color) -> void:
 	var font := ThemeDB.fallback_font
@@ -150,26 +153,10 @@ func eye(at: Vector2, radius: float, tint: Color) -> void:
 	diamond(at,radius*.12,radius*.31,tint)
 
 func suit(at: Vector2, kind: int, radius: float, color: Color) -> void:
-	var side := Vector2.RIGHT*radius
-	var down := Vector2.DOWN*radius
-	if kind == 1:
-		diamond(at,radius*.72,radius,color)
-		return
-	if kind != 2:
-		canvas.draw_colored_polygon(PackedVector2Array([
-			at-down*.37,at+side*.12+down*.58,at+side*.38+down*.93,
-			at-side*.38+down*.93,at-side*.12+down*.58
-		]),color)
-	if kind == 0:
-		for delta in [-down*.53,side*.44+down*.11,-side*.44+down*.11]:
-			canvas.draw_circle(at+delta,.47*radius,color,true,-1,true)
-		return
-	var point := down if kind == 2 else -down
-	for sign in [-1,1]:
-		canvas.draw_circle(at+side*.399*sign-point*.27,.464*radius,color,true,-1,true)
-	canvas.draw_colored_polygon(PackedVector2Array([
-		at+side*.79-point*.018,at+point*.91,at-side*.79-point*.018,at-point*.42
-	]),color)
+	var face:=Pixels.suit(kind)
+	var span:=maxi(10,roundi(radius*2.))
+	var box:=Vector2(roundf(span*.929),span)
+	canvas.draw_texture_rect(face,Rect2((at-box*.5).round(),box),false,color)
 
 func card_back(rect: Rect2, lit := false) -> void:
 	var c := rect.get_center()
@@ -305,122 +292,10 @@ func item_plate(rect: Rect2, item: String, title: String, hot: bool, stamped: bo
 		eye(seal,10,PAPER)
 
 func item_engraving(item: String) -> void:
-	# The designs are printed at a 60-unit diameter. Items with similar silhouettes
-	# use different cut-outs so they remain readable on a smaller screen.
-	match item:
-		Items.COIN:
-			medallion(Vector2.ZERO,16,GOLD,3)
-			medallion(Vector2.ZERO,12,PAPER)
-			diamond(Vector2.ZERO,7,9,GOLD)
-			diamond(Vector2.ZERO,3,4,INK)
-		Items.TICKET,Items.WRIT,"地图","账本":
-			shape([-17,-13,17,-13,17,-4,14,0,17,4,17,13,-17,13,-17,4,-14,0,-17,-4],PAPER)
-			if item=="地图":
-				path([-12,9,-7,1,1,3,6,-6,13,-7],RUBY,2)
-				path([-5,-13,-5,13],GOLD)
-				path([6,-13,6,13],GOLD)
-			else:
-				for i in 3: path([-11,-7+i*6,4,-7+i*6],INK,1.7)
-				path([8,-12,8,12],RUBY,2)
-				if item==Items.WRIT: canvas.draw_circle(Vector2(8,9),6,RUBY)
-		Items.SCOPE:
-			shape([-18,9,8,-14,16,-4,-14,15],GOLD)
-			path([-16,7,-12,14,-9,12,-13,5],PAPER,3)
-			path([-6,0,0,8,3,6,-3,-3],INK,2)
-			path([6,-14,12,-17,19,-6,15,-3,6,-14],PAPER,3)
-		Items.GLOVE:
-			shape([-10,17,-9,7,-19,-3,-16,-7,-8,-2,-10,-16,-6,-17,-3,-5,-3,-21,1,-21,3,-6,6,-18,10,-17,8,-3,14,-12,17,-10,11,7,8,10,9,17],PAPER)
-			diamond(Vector2(1,3),4,6,RUBY)
-			path([-10,13,8,13],GOLD,2)
-		Items.LEFT_HAND:
-			shape([-12,18,-14,5,-21,-7,-17,-10,-9,-2,-10,-16,-6,-17,-4,-6,-3,-21,2,-21,2,-5,6,-17,10,-15,8,-2,14,-11,17,-9,10,6,9,17],GOLD)
-			eye(Vector2(0,6),9,INK)
-		Items.GLASS:
-			path([0,-18,0,16,-11,16,11,16],GOLD,3)
-			path([-19,-9,19,-15],PAPER,2.)
-			for side in [-1,1]:
-				var x: float = side*14.
-				var y: float = 4.-side*2.
-				path([x-7,y,x,y-16,x+7,y,x-7,y],PAPER,1.5)
-				diamond(Vector2(x,y),8,3,GOLD)
-		Items.FUTURE:
-			panel(Rect2(-13,-9,26,27),Color("#36575c"),9,PAPER,2)
-			panel(Rect2(-6,-17,12,9),INK,2,GOLD)
-			eye(Vector2(0,4),10,GOLD)
-		Items.CROWN:
-			shape([-18,-11,-7,-4,0,-16,7,-4,18,-11,12,10,-12,10],GOLD)
-			path([-12,14,12,14],PAPER,2)
-			diamond(Vector2.ZERO,3,5,RUBY)
-		Items.PURSE:
-			shape([-9,-18,1,-15,11,-18,6,-8,14,3,14,11,8,17,-9,16,-15,11,-15,3,-6,-8],GOLD)
-			path([-9,-8,10,-8,15,-4],PAPER,3)
-			diamond(Vector2(0,5),6,8,INK)
-		Items.HOOK:
-			medallion(Vector2(7,-14),4,PAPER,2.6)
-			path([7,-10,7,10,3,15,-6,15,-12,9,-11,0,-6,5],PAPER,3.6)
-			path([1,-7,12,-7],GOLD,2)
-		Items.COFFIN:
-			shape([-8,-19,7,-19,13,-9,8,18,-8,18,-13,-9],GOLD)
-			shape([-7,-16,6,-16,10,-8,6,15,-6,15,-10,-8],INK)
-			path([0,-11,0,9],PAPER,2.5)
-			path([-6,-4,6,-4],PAPER,2.5)
-		Items.OBIT:
-			panel(Rect2(-13,-16,26,32),INK,2,GOLD)
-			text(Vector2.ZERO,"A",23,24,PAPER)
-			path([-16,10,17,-10],RUBY,2)
-		Items.STAMP:
-			shape([-6,-7,-9,-13,-5,-18,5,-18,9,-13,6,-7,6,2,15,6,15,14,-15,14,-15,6,-6,2],GOLD)
-			suit(Vector2(0,-11),3,7,INK)
-			path([-15,18,15,18],PAPER,2)
-		Items.FILE,"磨刀石":
-			shape([-19,9,7,-16,15,-9,-10,17],PAPER)
-			for n in 5: path([-13+4*n,6-4*n,-7+4*n,12-4*n],INK,1.3)
-			path([8,-10,17,-17],GOLD,6)
-		Items.CLAIM,Items.COAT:
-			shape([-13,-9,-4,-18,4,-18,13,-9,13,16,-13,16],PAPER)
-			canvas.draw_circle(Vector2(0,-12),3,INK)
-			if item==Items.CLAIM:
-				path([0,-4,0,11],INK,3)
-				path([-6,1,6,1],INK,3)
-			else:
-				text(Vector2(0,4),"13",24,16,INK)
-		Items.DANCE:
-			path([-7,8,-7,-12,12,-16,12,5],PAPER,3)
-			path([-7,-7,12,-11],PAPER,2)
-			for p in [Vector2(-11,10),Vector2(8,7)]: canvas.draw_circle(p,5,GOLD,true,-1,true)
-		Items.VEIL:
-			shape([-17,13,-12,-11,0,-18,12,-11,17,13,7,10,0,16,-7,10],INK)
-			eye(Vector2(0,-2),11,GOLD)
-			path([-17,13,-12,-11,0,-18,12,-11,17,13],PAPER,1.6)
-		Items.KISS:
-			shape([-20,0,-8,-8,0,-5,8,-8,20,0,9,8,0,10,-9,8],Color("#ed8b84"))
-			path([-15,0,-5,-1,0,1,5,-1,15,0],INK,2)
-			diamond(Vector2(12,13),2.5,4.5,PAPER)
-		Items.SHOE:
-			shape([-19,7,-9,3,10,-13,16,-5,13,4,11,15,8,15,8,4,0,11,-17,11],PAPER)
-			path([-8,3,-1,-3,3,1,7,-5],GOLD,2)
-		"侧门铜钥匙","桌角钥匙":
-			medallion(Vector2(-10,-10),7,GOLD,4)
-			path([-5,-5,15,15],GOLD,4)
-			path([5,5,0,10],GOLD,4)
-			path([11,11,6,16],GOLD,4)
-		"备用止血包":
-			panel(Rect2(-17,-12,34,26),PAPER,4)
-			path([-7,-13,-7,-17,7,-17,7,-13],GOLD,3)
-			path([-8,1,8,1],RUBY,5)
-			path([0,-7,0,9],RUBY,5)
-		"干粮":
-			panel(Rect2(-19,-12,38,25),GOLD,12)
-			for i in range(-1,2): path([i*9-3,-3,i*9+3,-10],PAPER,3)
-			path([-16,5,-11,9,13,9,17,5],INK,1.5)
-		"食盾蛾的蛹":
-			for j in 5:
-				var half := 12.-absf(j-2)*2.7
-				panel(Rect2(-half,j*7-17,half*2,6),PAPER,3)
-			path([-2,-12,7,-19],GOLD,2)
-		"宴杯":
-			shape([-15,-15,15,-15,10,-1,0,5,-10,-1],GOLD)
-			path([-11,-11,11,-11],RUBY,4)
-			path([0,5,0,15,-9,15,9,15],PAPER,2)
-		_:
-			eye(Vector2.ZERO,18,GOLD)
+	var icon:=preload("res://gallery.gd").item(item)
+	if not icon:
+		eye(Vector2.ZERO,16,GOLD)
+		return
+	var extent:=icon.get_size()
+	extent*=54./maxf(extent.x,extent.y)
+	canvas.draw_texture_rect(icon,Rect2(-extent*.5,extent),false)

@@ -2,6 +2,8 @@ config_version=5
 
 [application]
 config/name="恶魔的唾弃"
+config/use_custom_user_dir=true
+config/custom_user_dir_name="ScornBellPreview"
 run/main_scene="res://Start.tscn"
 config/features=PackedStringArray("4.3", "GL Compatibility")
 

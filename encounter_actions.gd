@@ -53,7 +53,7 @@ func place(flow: Control, button: Button, id: String, title: String, hint: Strin
 		if art:
 			button.icon=art
 			button.add_theme_constant_override("icon_max_width",24)
-			button.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+			button.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	button.custom_minimum_size = Vector2(110,44) if stamp!="" else Vector2(80,36)
 	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	flow.add_child(button)

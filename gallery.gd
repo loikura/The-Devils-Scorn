@@ -1,6 +1,7 @@
 extends RefCounted
 ## Runtime PNGs are also read directly from the portable PCK.
 const ROOT := "res://assets/night/"
+const Pixels = preload("res://future/pixel_props.gd")
 const FINAL := {"零号总工":"foreman","执轨天王":"king","借胆人":"coward","你好，世界！":"hello","西西弗斯":"sisyphus","听针人":"listener"}
 const CAST := {
 	"strays":["imp","dealer_actor","pawn_actor"],
@@ -39,11 +40,15 @@ const GOODS := {
 }
 
 static func item(item_name: String) -> Texture2D:
-	if not GOODS.has(item_name): return null
-	return texture(GOODS[item_name])
+	if not GOODS.has(item_name): return Pixels.item(item_name)
+	return Pixels.icon(GOODS[item_name],64)
 
 static func actor(id: String) -> Texture2D:
-	if id=="watchman": return texture("watchman")
+	if id in ["judge","patient","pacifist","swindler","plague"]: return texture("hd_"+id)
+	if id=="watchman": return texture("bell_keeper")
+	if id=="scavenger": return texture("hood")
+	if id=="thief": return texture("swift")
+	if id=="sheriff": return texture("marshal")
 	if FINAL.has(id): return texture(FINAL[id])
 	var key: String = {"toll":"guard","bell_warden":"boss","dealer":"dealer_actor","pawn":"pawn_actor","defendant":"patient"}.get(id,id)
 	for names in CAST.values():
@@ -51,10 +56,10 @@ static func actor(id: String) -> Texture2D:
 	return texture("boss")
 
 static func emblem(button: Button, key: String, pixels := 24) -> void:
-	var art := texture("ui_"+key)
+	var art := Pixels.icon("ui_"+key,24)
 	if art == null: return
 	button.icon = art
-	button.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	button.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	button.add_theme_constant_override("icon_max_width",pixels)
 	button.add_theme_constant_override("h_separation",7)
 	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND

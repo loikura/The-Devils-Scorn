@@ -59,7 +59,7 @@ static func free_map(g):
 	return map
 
 static func chapters() -> Array:
-	return Chapters.REGIONS + [FORK] + Chapters.FINALS.keys()
+	return Chapters.LEGACY_REGIONS + [FORK] + Chapters.FINALS.keys()
 
 static func foes() -> Array:
 	return FOES.keys().slice(0,3) + Chapters.FINALS.values() + [MIRROR] + FOES.keys().slice(3)

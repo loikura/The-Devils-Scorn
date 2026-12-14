@@ -15,7 +15,7 @@ func _draw() -> void:
 	if cloth:
 		var visible_height := minf(cloth.get_height(),size.y*cloth.get_width()/size.x)
 		var crop := Rect2(0,(cloth.get_height()-visible_height)*.52,cloth.get_width(),visible_height)
-		draw_texture_rect_region(cloth,Rect2(Vector2.ZERO,size),crop,Color(1,1,1,.70))
+		draw_texture_rect_region(cloth,Rect2(Vector2.ZERO,size),crop,Color(.74,.72,.82,.33))
 	var edge := size.x
 	for y in [1.,size.y-3.]:
 		draw_line(Vector2(0,y),Vector2(edge,y),GOLD if y<2. else FADE,1.)

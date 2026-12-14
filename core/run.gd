@@ -60,7 +60,7 @@ const Chapters = preload("res://core/chapters.gd")
 var chapters: Chapters
 var undo_point := {}
 const REPLAY_VERSION := 13
-const STORY_VERSION := 17
+const STORY_VERSION := 18
 # Interim tuning for the existing death/loot prototype until a damage rule is chosen.
 const ITEM_BREAK_PERCENT := 30
 
@@ -100,10 +100,10 @@ func replay_record() -> Dictionary:
 	if stage == Stage.FORK: record["fork_x"] = road.fork_map.x
 	return record
 
-func _init(run_seed: int = 1, inherited := "", story := false) -> void:
+func _init(run_seed: int = 1, inherited := "", story := false, version := 17) -> void:
 	if story:
-		rules_version = STORY_VERSION
-		chapters = Chapters.new(run_seed)
+		rules_version = version
+		chapters = Chapters.new(run_seed, version)
 	initial_pledge = inherited
 	pledge = inherited
 	redeemable = inherited != ""
@@ -251,6 +251,12 @@ func flight_caption(place: String) -> String:
 	return "趁空隙逃过去（50%%，%s怯懦 +%d，失败开战）" % [person.name,road.creatures.fear_cost(person,place)]
 
 func clear_passage(place: String) -> void:
+	if road.creatures.must_defeat(place):
+		road.set_point(road.site(place))
+		blood_lock = false
+		stage = Stage.ROAD
+		events.append("你撤回路边。%s仍拦着去路。" % road.stop_name(place))
+		return
 	road.creatures.resolve(place,true)
 	if place == "gate": road.progress = 1
 	if place == "court": road.mail_case.court_closed = true
@@ -259,6 +265,7 @@ func clear_passage(place: String) -> void:
 	stage = Stage.ROAD
 
 func can_choose(action: String) -> bool:
+	if rules_version >= 18 and chapters and history.is_empty(): return action == "pick_origin"
 	if stage == Stage.CHAPTER_CHOICE: return chapter_choices().has(action)
 	if forced_fight() != "": return action == forced_fight()
 	if stage == Stage.FORK and not (action.begins_with("wear:") or action.begins_with("remove:") or action.begins_with("revise:")): return road.fork_map.choices().has(action)
@@ -288,6 +295,7 @@ func can_choose(action: String) -> bool:
 		return rules_version >= 7 and stage == Stage.GATE and history.is_empty()
 	if road and stage in [Stage.CART, Stage.ROAD, Stage.GATE, Stage.BOSS]:
 		if road.choices(self).has(action): return true
+		if stage == Stage.GATE and road.creatures and road.creatures.must_defeat("gate"): return false
 		if road.refuses(): return stage == Stage.BOSS and action == "battle"
 		if stage in [Stage.CART, Stage.ROAD] or action == "scorn": return false
 	match stage:
@@ -319,11 +327,13 @@ func forbids(action: String) -> bool:
 	return who == "judge" and (action.begins_with("wager_") or action == "steal_hook")
 
 func options() -> Dictionary:
+	if rules_version >= 18 and chapters and history.is_empty(): return {"pick_origin":"选择职业"}
 	if stage == Stage.CHAPTER_CHOICE: return chapter_choices()
 	if forced_fight() != "":
 		var caption := "迎战镜像队伍" if stage == Stage.BOSS and all_dead_before_gate() else "嗜血成性 · 战斗"
 		return {forced_fight():caption}
 	if stage == Stage.FORK: return road.fork_map.choices()
+	if stage == Stage.GATE and road and road.creatures and road.creatures.must_defeat("gate"): return road.choices(self)
 	if stage == Stage.CREATURE: return road.creatures.choices(self)
 	if stage == Stage.CABINET: return road.goods.choices(self)
 	if stage == Stage.LETTER: return road.mail_case.choices(self)
@@ -423,7 +433,9 @@ func choose(action: String) -> bool:
 			elif chapters and action == "visit:boss" and stage == Stage.FORK: pass
 			elif action.begins_with("visit:"):
 				var stop := action.trim_prefix("visit:")
-				if road.creatures and stop in road.creatures.BLOCKERS:
+				if road.creatures and road.creatures.must_defeat(stop):
+					events.append("%s拦住去路。打赢后才能继续前进。" % road.stop_name(stop))
+				elif road.creatures and stop in road.creatures.BLOCKERS:
 					events.append({"gate":"守卫抬起手，指向无声的通行口。","toll":"差役拦住去路：「这一班的交接暗号？」","bell_warden":"收钟人拉紧钟绳：「末班钟还少一只铃。」","boss":"门楼里的身影扣上了最后一道闩。"}[stop])
 				start_purchases(stop)
 			elif action in ["paradise","notary"]: start_purchases(action)
@@ -441,6 +453,25 @@ func choose(action: String) -> bool:
 			if fork_stop != "": road.fork_map.spent[fork_stop] = true
 			stage = Stage.FORK
 	return accepted
+
+## The pixel map owns world coordinates. Story gates, one-shot sites and
+## replay actions still use the same validated stops as the walkable road.
+func chapter_stops() -> Array:
+	if road == null or stage not in [Stage.ROAD,Stage.FORK]: return []
+	var area = road.fork_map if stage == Stage.FORK else road
+	var stops := []
+	for stop in area.STOPS:
+		if area.accessible(stop): stops.append(stop)
+	return stops
+
+func advance_at(stop: String) -> bool:
+	if stop not in chapter_stops(): return false
+	var area = road.fork_map if stage == Stage.FORK else road
+	var before: Vector2 = area.world_point()
+	area.set_point(area.site(stop))
+	if choose("visit:"+stop): return true
+	area.set_point(before)
+	return false
 
 func chapter_choices() -> Dictionary:
 	var choices := {}
@@ -473,7 +504,12 @@ func begin_chapter(region: String) -> void:
 		market.stocks.dealer.append(road.goods.offers[2])
 	road.mail_case = Letter.new()
 	road.roll_landmarks(layout_seed)
+	# A ticket from the previous run always gets one chance to be redeemed.
+	if rules_version >= 18 and chapters.visited.size() == 1 and redeemable and "pawn" not in road.shops:
+		road.shops.append("pawn")
 	road.creatures = RoadCreatures.new(layout_seed)
+	if rules_version >= 18 and road.finale == "":
+		road.creatures.chapter_guardian = Chapters.GUARDIANS[region]
 	road.fork_map = ForkMap.new(road.rare_branch)
 	road.fork_map.NAMES.fork_out = "章节岔路"
 	extra_stock.gate = road.creatures.lots.gate
@@ -684,7 +720,8 @@ func _choose(action: String) -> bool:
 			if not road.assaulted.has(battle.contact):
 				road.assaulted[battle.contact] = true
 				road.patience[battle.contact] = 0
-				events.append("%s挨了打，耐心归零。换人或回来也不会再开桌。" % Road.NAMES[battle.contact])
+				var target_name: String = road.stop_name(battle.contact) if rules_version >= 18 else Road.NAMES[battle.contact]
+				events.append("%s挨了打，耐心归零。换人或回来也不会再开桌。" % target_name)
 		history.append(action)
 		if battle.phase == Battle.Phase.DONE:
 			settle_battle()
@@ -867,6 +904,10 @@ func next_purchase() -> void:
 		if stage != Stage.PURCHASE: return
 	buyer = ""
 	stage = after_purchase
+	if vendor == Chapel.NPC and stage == Stage.CHAPEL:
+		if not members.has(road.speaker): road.speaker = leader
+		chapel.greet(self)
+		return
 	if rules_version >= 12 and vendor in ["inn","tavern"] and not road.rested:
 		road.take_rest(self)
 	if vendor == "court" and road.mail_case:
@@ -892,7 +933,7 @@ func pay_blood(id: String) -> bool:
 	if not Curses.has(person,"色欲"): return true
 	if person.hp <= Curses.BLOOD_PRICE:
 		events.append("%s无法支付色欲的生命代价。" % person.name)
-		lose_member(id,Stage.ROAD)
+		lose_member(id,Stage.CHAPEL if stage == Stage.CHAPEL else Stage.ROAD)
 		return false
 	person.hp -= Curses.BLOOD_PRICE
 	events.append("%s付出 %d 生命。" % [person.name,Curses.BLOOD_PRICE])

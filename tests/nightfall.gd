@@ -74,7 +74,7 @@ func tour() -> void:
 		await process_frame
 	change_scene_to_file("res://Main.tscn")
 	await scene_changed
-	for place in Run.Chapters.REGIONS+Run.Chapters.FINALS.keys():
+	for place in Run.Chapters.LEGACY_REGIONS+Run.Chapters.FINALS.keys():
 		await check_chapter(place)
 	print("Nine live chapter sets, cemetery timing and RNG: ",errors," failures")
 	quit(1 if errors else 0)

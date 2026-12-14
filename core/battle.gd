@@ -155,7 +155,19 @@ var chapter_depth := 0
 var pending_borrow := ""
 var borrowed_turn := false
 
+func guardian_name() -> String:
+	if flight and flight.chapter_guardian != "": return flight.chapter_guardian
+	return Creatures.ENEMIES.bell_warden[0]
+
 func enemy_health(base: int) -> int:
+	# The old road could be crossed without a fight. On the longer route
+	# keep a single actor viable across 9–12 mandatory battles. Growth is
+	# mostly in HP, never +depth on each of five consecutive hits.
+	if rules_version >= 18:
+		if gate_fight: return 9 + 2*chapter_depth
+		if creature == "toll": return 12 + 2*chapter_depth
+		if creature == "bell_warden": return 18 + 6*chapter_depth
+		if finale != "": return ceili(base * (0.5 + 0.05*chapter_depth))
 	return base + ceili(base * 0.25 * chapter_depth)
 
 func _new_unit(id: String, title: String, side: int, weapon: String, health: int, priority: int = 0) -> void:
@@ -202,7 +214,7 @@ func start() -> void:
 			lines[1].append("mirror_"+id)
 	elif creature != "":
 		var data: Array = Creatures.ENEMIES[creature]
-		_new_unit("boss",data[0],1,data[1],data[2])
+		_new_unit("boss",guardian_name() if creature == "bell_warden" else data[0],1,data[1],data[2])
 	elif trial:
 		_new_unit("boss","先判官",1,"hammer",30)
 	elif merchant != "" and rules_version >= 12:
@@ -466,7 +478,11 @@ func _attack(move: String, target: String) -> void:
 		_hit(target, power)
 		return
 	if basic:
-		if user.side == 1 and not mirror: damage += chapter_depth
+		if user.side == 1 and not mirror:
+			if rules_version >= 18 and (gate_fight or creature in ["toll","bell_warden"]):
+				damage = 1 if chapter_depth < 2 else 2
+			elif rules_version < 18 or finale == "":
+				damage += chapter_depth
 		if reach != "all" and user.erase("framed"):
 			var intercept := _ally_ahead(turn)
 			if not intercept.is_empty():
@@ -615,6 +631,8 @@ func options() -> Dictionary:
 	if weapon == "shield" and ap >= 2: out["end_turn"] += " · 架盾 +7"
 	if flight == null or flight.may_flee(contact):
 		out["escape"] = "尝试撤离（结束本次行动）" if flight == null else "逃过去（50%%，怯懦 +%d，结束行动）" % flight.fear_cost(roster[turn],contact)
+		if flight and flight.must_defeat(contact):
+			out.escape = "撤回路边（50%%，怯懦 +%d，仍需击败对方）" % flight.fear_cost(roster[turn],contact)
 	return out
 
 func choose(action: String) -> bool:
@@ -864,7 +882,7 @@ func summary() -> String:
 		var order := []
 		for id in formation: order.append(roster[id].name)
 		var foe := "刀剑（钩爪已被偷走）" if stolen else "钩爪（专打末位）"
-		if creature == "bell_warden": return "驿道收钟人 · %d 生命。钟声打全队，每次行动的第五响额外 +6。缴械能截断连响。" % enemy_health(44)
+		if creature == "bell_warden": return "%s · %d 生命。钟声打全队，每次行动的第五响额外 +6。缴械能截断连响。" % [guardian_name(),enemy_health(44)]
 		if creature != "": return "%s · %d 生命。" % [Creatures.ENEMIES[creature][0],enemy_health(Creatures.ENEMIES[creature][2])]
 		if trial: return "先判官 · %d 生命。每轮公布一条禁令，违令者在先判官行动时受 4 点伤害。首轮%s。" % [enemy_health(30),"禁令已撤销" if first_decree_void else "禁止防御"]
 		if finale!="":

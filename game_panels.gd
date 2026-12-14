@@ -11,6 +11,57 @@ var panel: PanelContainer
 var previous_focus: Control
 var already_paused := false
 
+# Positions come from the actual walkable encounter map, not the old
+# horizontal-road coordinates. No path line implies travel through a wall.
+class AtlasDiagram extends Control:
+	signal picked(id: String)
+	var pins: Dictionary
+	var here: Vector2
+	var highlight := ""
+
+	func point(at: Vector2) -> Vector2:
+		var scale_px := minf((size.x-22.)/24.,(size.y-18.)/20.)
+		return size*.5+at*scale_px
+
+	func focus_stop(id: String) -> void:
+		highlight = id
+		queue_redraw()
+
+	func _gui_input(event: InputEvent) -> void:
+		if not (event is InputEventMouseMotion or event is InputEventMouseButton): return
+		var hit := ""
+		var range_sq := 81.
+		for id in pins:
+			var distance := point(pins[id]).distance_squared_to(event.position)
+			if distance < range_sq:
+				hit = id
+				range_sq = distance
+		mouse_default_cursor_shape = CURSOR_POINTING_HAND if hit != "" else CURSOR_ARROW
+		if highlight != hit: focus_stop(hit)
+		if hit != "" and event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+			accept_event()
+			picked.emit(hit)
+
+	func _draw() -> void:
+		draw_rect(Rect2(Vector2.ZERO,size),Color("120f1d"))
+		draw_rect(Rect2(Vector2.ZERO,size),Color("75583e"),false,1.)
+		for x in [-8.,0.,8.]:
+			draw_line(point(Vector2(x,-10)),point(Vector2(x,10)),Color("312a34"),1.)
+		for z in [-7.,0.,7.]:
+			draw_line(point(Vector2(-12,z)),point(Vector2(12,z)),Color("312a34"),1.)
+		var index := 0
+		var focus_center := Vector2.ZERO
+		for id in pins:
+			index += 1
+			var p := point(pins[id])
+			var bright: bool = highlight == id or (highlight.is_empty() and index == 1)
+			draw_circle(p,6.,Color("f0c580") if bright else Color("afa2ae"))
+			draw_string(ThemeDB.fallback_font,p+Vector2(-9,4),str(index),HORIZONTAL_ALIGNMENT_CENTER,18,11,Color("1b121b"))
+			if highlight == id: focus_center = p
+		var player := point(here)
+		draw_arc(player,8.5,0.,TAU,24,Color("8ce7cd"),2.)
+		if highlight in pins: draw_arc(focus_center,10.,0.,TAU,24,Color("f7c784"),1.5)
+
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	layer = 12
@@ -118,6 +169,9 @@ func open_page(next: String) -> void:
 			return_button.pressed.connect(close_page)
 			back_row.add_child(return_button)
 			return_button.grab_focus()
+			if page == "map" and journey.game.rules_version >= 18 and journey.game.chapters:
+				show_atlas_map(drawer_title)
+				return
 			var view := JourneyPages.new()
 			view.shared_scroll = true
 			view.game = journey.game
@@ -144,6 +198,56 @@ func open_page(next: String) -> void:
 					journey.act(action))
 			view.size_flags_vertical = Control.SIZE_EXPAND_FILL
 			content.add_child(view)
+
+func show_atlas_map(header: Label) -> void:
+	var game = journey.game
+	var map = journey.atlas_view
+	header.text = prefs.word(game.chapters.heading())
+	if not is_instance_valid(map):
+		title(prefs.t("回到探索时可选择目的地。","Choose a destination when exploring."))
+		return
+	if game.stage == game.Stage.FORK: header.text += prefs.t("　·　岔路","    ·    Fork")
+	elif map.place != game.road.chapter: header.text = prefs.word(map.place)
+	header.text += prefs.t("　　青色圆环是队伍位置","    Your party is the green ring")
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation",16)
+	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	content.add_child(row)
+	var compass := AtlasDiagram.new()
+	compass.name = "AtlasDiagram"
+	compass.pins = {}
+	compass.here = map.at
+	compass.custom_minimum_size = Vector2(172,104)
+	compass.picked.connect(walk_from_map)
+	compass.mouse_exited.connect(compass.focus_stop.bind(""))
+	row.add_child(compass)
+	var picks := HFlowContainer.new()
+	picks.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	picks.add_theme_constant_override("h_separation",8)
+	picks.add_theme_constant_override("v_separation",6)
+	row.add_child(picks)
+	for id in map.stops:
+		if not map.targets.has(id): continue
+		compass.pins[id] = map.targets[id]
+		var jump := Button.new()
+		jump.text = "%d　%s" % [compass.pins.size(),map.stops[id]]
+		jump.set_meta("atlas_stop",id)
+		jump.custom_minimum_size = Vector2(100,39)
+		jump.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		jump.add_theme_font_size_override("font_size",16)
+		if compass.pins.size() == 1: jump.add_theme_color_override("font_color",Color("f5c588"))
+		jump.pressed.connect(walk_from_map.bind(id))
+		jump.mouse_entered.connect(compass.focus_stop.bind(id))
+		jump.focus_entered.connect(compass.focus_stop.bind(id))
+		jump.mouse_exited.connect(compass.focus_stop.bind(""))
+		jump.focus_exited.connect(compass.focus_stop.bind(""))
+		picks.add_child(jump)
+
+func walk_from_map(id: String) -> void:
+	var map = journey.atlas_view
+	if page != "map" or not is_instance_valid(map) or id not in map.stops: return
+	close_page()
+	map.walk_to(id)
 
 func title(value: String) -> void:
 	var l := Label.new()

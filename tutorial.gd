@@ -48,6 +48,7 @@ class Badge extends Button:
 	func _get_drag_data(_at: Vector2) -> Variant:
 		var preview := TextureRect.new()
 		preview.texture = Gallery.item("警徽")
+		preview.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		preview.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		preview.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		preview.custom_minimum_size = Vector2(68,68)
@@ -297,6 +298,7 @@ func option(caption: String, id: String, reason := "", icon := "") -> Button:
 	if icon!="": Gallery.emblem(b,icon,24)
 	if id=="badge" or id==WEAR:
 		b.icon = Gallery.item("警徽" if id=="badge" else Run.Chapters.WATCH)
+		b.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		b.add_theme_constant_override("icon_max_width",30)
 	if reason.is_empty():
 		b.pressed.connect(submit.bind(id,revision))

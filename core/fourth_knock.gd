@@ -3,6 +3,7 @@ extends RefCounted
 ## palette are presentation details. Clues and entitlements replay as actions.
 const Goods = preload("res://core/night_goods.gd")
 const Letter = preload("res://core/dead_letter.gd")
+const Invitation = preload("res://core/bell_invitation.gd")
 const TITLE := "空棺里的第四声"
 const NPC := "watchman"
 const WAGER := "chapel_key"
@@ -30,6 +31,7 @@ var inside := false
 var pixel := false
 var pose := {}
 var opening := true
+var invitation := ""
 
 func _owner(game) -> String:
 	for id in game.members:
@@ -49,6 +51,7 @@ func choices(game) -> Dictionary:
 	# see:* is a world-space activation. Only the walk scene offers it, in reach.
 	var out := {}
 	if topic.is_empty():
+		if invitation.is_empty() and route.is_empty(): out.merge(Invitation.CHOICES)
 		out.leave_chapel = "回到墓园主路"
 		return out
 	if topic == "warden" and game.blood_lock:
@@ -121,14 +124,17 @@ func _see(game, id: String) -> void:
 			page = "meet"
 			if not game.road.patience.has(NPC): game.road.patience[NPC] = game.road.initial_patience(game,NPC)
 			game.start_purchases(NPC)
-			if game.blood_lock: message = "血腥味灌满了礼拜堂。手指比理智更早碰到了刀柄。"
-			elif _refused(game): message = "「离我远点。」守夜人挡住锁孔，不肯再谈。"
-			elif route != "": message = "「地下室的门已经开了。我想听一会儿安静。」"
-			elif wager_lost: message = "「不赌第二次。你若知道那位新郎叫什么，也可以告诉我。」"
-			elif not _can_speak(game): message = "他等你开口。你只盯着钥匙和他指间的纸牌。"
-			else: message = "「三口棺材，四声敲门。有人多敲了一声。」\n他把一把钥匙绕在指间。"
 		"exit":
 			leave(game)
+
+func greet(game) -> void:
+	# Arrival may collect a meal or wait for a new leader before anyone speaks.
+	if game.blood_lock: message = "血腥味灌满了礼拜堂。手指比理智更早碰到了刀柄。"
+	elif _refused(game): message = "「离我远点。」守夜人挡住锁孔，不肯再谈。"
+	elif route != "": message = "「地下室的门已经开了。我想听一会儿安静。」"
+	elif wager_lost: message = "「不赌第二次。你若知道那位新郎叫什么，也可以告诉我。」"
+	elif not _can_speak(game): message = "他等你开口。你只盯着钥匙和他指间的纸牌。"
+	else: message = "「三口棺材，四声敲门。有人多敲了一声。」\n他把一把钥匙绕在指间。"
 
 func leave(game) -> void:
 	_release(game)
@@ -136,6 +142,9 @@ func leave(game) -> void:
 	game.stage = game.Stage.ROAD
 
 func act(game, action: String) -> void:
+	if Invitation.CHOICES.has(action):
+		Invitation.take(game,self,action)
+		return
 	if action.begins_with("see:"):
 		_see(game,action.trim_prefix("see:"))
 		return

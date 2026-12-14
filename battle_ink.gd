@@ -346,7 +346,7 @@ static func signature(c,style:String,p:Vector2,r:float,t:float,mono:bool) -> voi
 
 static func effect(c,shot:Dictionary,aim:Dictionary,source:Dictionary,dest:Dictionary,t:float,mono:bool) -> void:
 	var style:String=shot.style
-	if style=="miss": return
+	if style in ["miss","silence"]: return
 	var face:float=1. if source.get("side",0)==0 else -1.
 	var tone:=Color.WHITE if mono else hue(style,face<0)
 	var center: Vector2 = dest.center
@@ -470,12 +470,34 @@ static func pop(c,hit:Dictionary,dest:Dictionary,t:float,prefs,mono:bool,caption
 	if hit.guard!=0:
 		word(c,below,prefs.t("盾 ","Guard ")+"%+d"%hit.guard,21,Color(PAPER if mono else BLUE,a))
 
+static func chime(c,shot:Dictionary,source:Dictionary,t:float) -> void:
+	if source.is_empty() or t>=.33: return
+	var self_hit:bool=shot.aims.has("boss")
+	var strong:bool=shot.toll==4
+	var hue_:Color=BLUE if self_hit else (BLOOD if strong else SUN)
+	var position:Vector2=source.hand
+	var k:=t/.33
+	var size:float=source.height*(.09 if not strong else .19)
+	var radius:=size*(.23+1.27*k)
+	var alpha:=1.-smoothstep(.13,1.,k)
+	wash(c,position,Vector2.ONE*size,Color(hue_,.6*alpha))
+	for i in 2:
+		var angle:=PI*i+PI*.25+k*.48
+		c.draw_arc(position,radius,angle,angle+PI*.79,20,Color(hue_,alpha),1.6,true)
+	if self_hit:
+		# A blue ripple doubles back to the source, even if the shield has
+		# been spent on the three preceding hits.
+		var from:=position-Vector2(size*2.,-.19*size)
+		var current:=from.lerp(position,smoothstep(.0,.13,t))
+		if t<.19: dart(c,current,from.lerp(current,k),4.,Color(BLUE,alpha))
+
 static func draw(c,clip:Dictionary,state:Dictionary,marks:Dictionary,prefs,mono:bool) -> void:
 	var notes:=[]
 	var title:=""
 	for shot in state.visible:
 		var t:float=clip.clock-shot.start
 		var source:Dictionary=marks.get(shot.source,{})
+		if shot.has("toll"): chime(c,shot,source,t)
 		high_sign(c,shot,source,t,mono)
 		if shot.title!="" and shot.style!="miss" and t<.427: title=shot.title
 		for id in shot.aims:
@@ -492,4 +514,7 @@ static func draw(c,clip:Dictionary,state:Dictionary,marks:Dictionary,prefs,mono:
 			pop(c,note[1],marks[id],note[2],prefs,mono,note[3],offset)
 			levels[id]=offset+27.
 	if title!="":
-		word(c,Vector2(c.size.x*.5,99),prefs.word(title),23,Color.WHITE if mono else PAPER,true)
+		var label:String=prefs.word(title)
+		if prefs.language=="en":
+			label={"第四声":"Fourth toll","第四声折返":"Toll reflected","第四声中断":"Toll interrupted"}.get(title,label)
+		word(c,Vector2(c.size.x*.5,99),label,23,Color.WHITE if mono else PAPER,prefs.language!="en")

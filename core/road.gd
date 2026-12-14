@@ -89,7 +89,8 @@ func crossed_blocker(before: float, after: float) -> String:
 	return ""
 
 func stop_name(stop: String) -> String:
-	if stop == "cabinet" and goods: return Goods.CASES[chapter][0]
+	if stop == "bell_warden" and creatures and creatures.chapter_guardian != "": return creatures.chapter_guardian
+	if stop == "cabinet" and goods and chapter in Goods.CASES: return Goods.CASES[chapter][0]
 	if chapter != "" and stop == "boss": return "终章门楼" if finale != "" else "章末岔路"
 	if creatures and stop == "altar": return "岔路入口"
 	if creatures and creatures.swift.has(stop): return str(NAMES[stop])+" · 疾速"
@@ -188,6 +189,7 @@ func choices(game) -> Dictionary:
 	var person: Dictionary = game.members[speaker]
 	out["road_leave"] = "离席，回到路上"
 	if game.stage == game.Stage.GATE: out["gate_battle"] = "战斗 · 闯过岗哨"
+	if game.stage == game.Stage.GATE and creatures and creatures.must_defeat("gate"): return out
 	if game.stage == game.Stage.CART: out["cart_fight"] = "战斗"
 	if creatures and game.stage == game.Stage.BOSS: out.erase("road_leave")
 	if creatures and game.stage == game.Stage.GATE: out.slip_past = game.flight_caption("gate")

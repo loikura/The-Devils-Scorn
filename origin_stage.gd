@@ -1,6 +1,6 @@
 extends Control
 ## An isolated miniature of the walking character used on the road.
-const Cast = preload("res://ink_actor.gd")
+const Cast = preload("res://future/pixel_cast.gd")
 const TRIM := Color("#d09959")
 const HONEY := Color("#ffdf9c")
 const INK := Color("#211428")
@@ -11,7 +11,7 @@ const SIGNS := {
 	"swindler":Color("#e4a4ff"), "plague":Color("#b8f697")
 }
 var view := SubViewport.new()
-var pawn: Node3D
+var pawn: Sprite3D
 var current := ""
 var clock := 0.
 var entrance := 0.
@@ -23,7 +23,7 @@ var circle := PackedVector2Array()
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	view.name = "WalkPreview"
 	view.own_world_3d = true
 	view.transparent_bg = true
@@ -39,7 +39,7 @@ func _ready() -> void:
 	camera.near = .05
 	camera.far = 20.
 	view.add_child(camera)
-	camera.position = Vector3(0,1.79,8.)
+	camera.position = Vector3(0,1.,8.)
 	camera.look_at(Vector3.UP,Vector3.UP)
 	camera.current = true
 	glow.width = 128
@@ -61,9 +61,9 @@ func measure() -> void:
 	ground = (size-Vector2(139,65)*k).round()
 	var extent := Vector2.ONE*roundf(266.*k)
 	frame = Rect2((ground-extent*Vector2(.5,.883)).round(),extent)
-	var density := get_screen_transform().get_scale().abs().x
-	# Downsample the costume's narrow ink lines without rendering the whole UI twice.
-	var resolution := clampi(ceili(extent.y*density*1.5),320,960)
+	var density := (get_viewport_transform()*get_global_transform()).get_scale().abs().x
+	# The actor uses only whole-size texels. No filtering between pixel clusters.
+	var resolution := 332 * clampi(roundi(extent.y*density/332.),1,3)
 	if view.size.x != resolution: view.size = Vector2i.ONE*resolution
 
 func cast_role(id: String) -> void:
@@ -72,7 +72,15 @@ func cast_role(id: String) -> void:
 	if pawn:
 		view.remove_child(pawn)
 		pawn.queue_free()
-	pawn = Cast.build(id,false)
+	pawn = Sprite3D.new()
+	pawn.name = "Walker"
+	pawn.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	pawn.shaded = false
+	pawn.no_depth_test = true
+	pawn.position.y = 1.
+	pawn.pixel_size = 2.60 / 332.
+	pawn.texture = Cast.frame(id,3,0)
+	clock = 0.
 	pawn.set_meta("key",id)
 	pawn.set_meta("walking",true)
 	view.add_child(pawn)
@@ -82,8 +90,10 @@ func cast_role(id: String) -> void:
 
 func pose() -> void:
 	var ease := entrance*entrance*entrance
-	pawn.position.x = .28*ease
-	pawn.rotation.y = -.97-.28*ease+.07*sin(clock*1.07)
+	pawn.position.x = roundf(36.*ease)*pawn.pixel_size
+	pawn.rotation.y = -.08 * ease + .006 * sin(clock*1.07)
+	var step := int(floor(clock*60.))/7%4
+	pawn.texture = Cast.frame(current,3,step)
 
 func _process(delta: float) -> void:
 	if not pawn or not is_visible_in_tree(): return
@@ -150,7 +160,7 @@ func music_box(accent: Color) -> void:
 	draw_circle(gem,11.,INK,true,-1.,true)
 	draw_arc(gem,10.,0,TAU,32,TRIM,1.5,true)
 	spark(gem,8.,accent)
-	var gait := cos(clock*20.)
+	var gait := cos(clock*TAU*60./14.)
 	oval(1,46.+gait*2.,8.,Color("#180b20ac"))
 	halo(Vector2(0,1),Vector2(57,10),Color("#100519df"))
 
@@ -166,3 +176,4 @@ func _draw() -> void:
 		var t := fposmod(clock*.37+i*.236,1.)
 		var at := ground+Vector2((-1. if i%2 else 1.)*(79.+13.*sin(t*PI+i)),-165.*t)*k
 		spark(at,k*(3.+3.*i/5.),Color(HONEY,sin(t*PI)*.83))
+

@@ -54,8 +54,13 @@ func _ready() -> void:
 		var in_combat: bool = game.stage == game.Stage.BATTLE
 		var train: bool = game.battle.cart_fight if in_combat else (game.stage == game.Stage.CART or game.wager_source == game.Stage.CART)
 		if in_combat and game.battle.mirror: room = "镜中"
-		stage = Stage.acquire(self,room,"train" if train else "battle" if in_combat else "encounter")
-	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		var kind := "train" if train else "battle" if in_combat else "encounter"
+		var at_bell: bool = game.battle.creature == "watchman" if in_combat else (
+			game.stage in [game.Stage.SELECT_FIGHTER,game.Stage.TABLE] and game.wager_source == game.Stage.CHAPEL)
+		if at_bell:
+			kind = "chapel_pixel" if game.chapel and game.chapel.pixel else "chapel"
+		stage = Stage.acquire(self,room,kind)
+	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	custom_minimum_size = Vector2(0,154)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	mouse_exited.connect(focus_object.bind(""))
@@ -248,10 +253,14 @@ func _draw() -> void:
 		game.Stage.TABLE: paint_hand(art,extent,middle)
 
 func paint_room(rail: bool) -> void:
+	if stage.in_nave():
+		stage.scene(self,8.5,.788,.14)
+		preload("res://battle_figure.gd").place(stage,"host","watchman",Vector2(size.x*.5,size.y*.788),size.y*.748,-1.,0.,false,false,0.,0.)
+		return
 	var who := "smuggler" if rail else ("boss" if game.wager_source == game.Stage.BOSS else "guard")
 	if who == "boss" and game.has_finale(): who = game.road.finale
 	stage.scene(self,8.5,.788,.14)
-	stage.puppet("host",who,Vector2(size.x*.5,size.y*.788),size.y*.748,-.11)
+	preload("res://battle_figure.gd").place(stage,"host",who,Vector2(size.x*.5,size.y*.788),size.y*.748,-1.,0.,false,false,0.,0.)
 
 static func felt_texture() -> Texture2D:
 	if velvet: return velvet

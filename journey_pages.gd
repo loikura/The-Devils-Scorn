@@ -30,9 +30,9 @@ class Bust extends Control:
 	func _draw() -> void:
 		if not sprite: return
 		var source := sprite.get_size()
-		var width := minf(source.x,source.y*.78)
+		var width := minf(source.x,source.y*.60)
 		var height := minf(source.y,width*size.y/size.x)
-		var crop := Rect2((source.x-width)*.62,0,width,height)
+		var crop := Rect2((source.x-width)*.5,source.y*.027,width,height)
 		draw_texture_rect_region(sprite,Rect2(Vector2.ZERO,size),crop)
 		draw_line(Vector2(0,size.y-1),Vector2(size.x,size.y-1),Color("#947354"),1.0)
 
@@ -191,7 +191,8 @@ func show_owner(id: String) -> void:
 	clear(details)
 	var person: Dictionary = game.members[id]
 	var photo := Bust.new()
-	photo.sprite = preload("res://ink_actor.gd").portrait(id)
+	photo.sprite = Gallery.Pixels.portrait(id)
+	photo.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	photo.custom_minimum_size = Vector2(108,100)
 	photo.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	details.add_child(photo)
@@ -395,7 +396,7 @@ func item_row(list: VBoxContainer, item: String, amount: int, category: String, 
 		picture.texture = texture
 		picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		picture.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		picture.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		icon = picture
 	else:
 		var seal := CategorySeal.new()

@@ -17,7 +17,23 @@ func open_review() -> void:
 	get_tree().current_scene = directory
 	queue_free()
 
+func open_survey() -> void:
+	var survey: Control = load("res://future/survey.gd").new()
+	get_tree().root.add_child(survey)
+	get_tree().current_scene = survey
+	queue_free()
+
 func _ready() -> void:
+	if "--survey" in OS.get_cmdline_user_args() or "--survey" in OS.get_cmdline_args():
+		hide()
+		open_survey.call_deferred()
+		return
+	if "--knock" in OS.get_cmdline_user_args() and not get_tree().has_meta("knock_played"):
+		get_tree().set_meta("knock_played",true)
+		get_tree().set_meta("play_knock",true)
+		hide()
+		get_tree().change_scene_to_packed.call_deferred(JOURNEY)
+		return
 	if "--review" in OS.get_cmdline_user_args():
 		hide()
 		open_review.call_deferred()

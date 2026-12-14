@@ -3,6 +3,7 @@ extends Control
 const Gallery = preload("res://gallery.gd")
 const Run = preload("res://core/run.gd")
 const RoadView = preload("res://road_view.gd")
+const AtlasWorld := preload("res://future/atlas_world.gd")
 const Surface = preload("res://encounter_view.gd")
 const EncounterActions = preload("res://encounter_actions.gd")
 const Panels := preload("res://game_panels.gd")
@@ -13,13 +14,18 @@ const PawnLedger = preload("res://core/pawn_ledger.gd")
 var pawn_path := "user://pawn.cfg"
 var combat_category := ""
 var game
+var chapel_view
+var atlas_view
+var atlas_key := ""
+var atlas_positions := {}
+var atlas_zoom := 1.
 @onready var world: Control = $World
 @onready var dock: PanelContainer = $Dock
 @onready var box: VBoxContainer = $Dock/Stack/Body/Actions/Choices
 @onready var notes: ScrollContainer = $Dock/Stack/Body/Notes
 @onready var details: VBoxContainer = $Dock/Stack/Body/Notes/Details
 @onready var heading: Label = $Dock/Stack/Heading/Title
-var score := preload("res://night_score.gd").new()
+@onready var score := preload("res://night_score.gd").new()
 var origin_preview := ""
 var run_seed := 0
 @onready var scroll: ScrollContainer = $Dock/Stack/Body/Actions
@@ -50,18 +56,39 @@ func refresh_interface() -> void:
 	if game: draw_screen()
 
 func new_run() -> void:
-	run_seed = Time.get_ticks_usec()
-	# A shared seed fixes only the starting roll. Keep demonstration pawn tickets
-	# separate from the player's real ledger, including when restarting a run.
-	for arg in OS.get_cmdline_user_args():
-		if not arg.begins_with("--journey-seed="): continue
-		var value := arg.trim_prefix("--journey-seed=")
-		if value.is_valid_int() and str(int(value)) == value:
-			run_seed = int(value)
-			pawn_path = "user://preview-pawn.cfg"
-	game = Run.new(run_seed,PawnLedger.read_item(pawn_path),true)
+	atlas_positions.clear()
+	atlas_key = ""
+	atlas_zoom = 1.
 	combat_category = ""
 	origin_preview = ""
+	pawn_path = "user://pawn.cfg"
+	var args := OS.get_cmdline_user_args()
+	if get_tree().has_meta("play_knock") or "--knock" in args:
+		if get_tree().has_meta("play_knock"): get_tree().remove_meta("play_knock")
+		run_seed = 4075
+		pawn_path = "user://knock-pawn.cfg"
+		game = Run.new(run_seed,"",true,17)
+		game.choose("pick_origin")
+		game.choose("origin:scavenger")
+		if game.chapel:
+			game.chapel.pixel = false
+			game.choose("enter_chapel")
+		draw_screen()
+		return
+	run_seed = Time.get_ticks_usec()
+	var version := Run.STORY_VERSION
+	# A shared seed fixes only the starting roll. Keep demonstration pawn tickets
+	# separate from the player's real ledger, including when restarting a run.
+	for arg in args:
+		var legacy := arg.begins_with("--journey-seed=")
+		if not legacy and not arg.begins_with("--pixel-seed="): continue
+		var value := arg.trim_prefix("--journey-seed=" if legacy else "--pixel-seed=")
+		if value.is_valid_int() and str(int(value)) == value:
+			run_seed = int(value)
+			version = 17 if legacy else Run.STORY_VERSION
+			pawn_path = "user://preview-pawn.cfg" if legacy else "user://pixel-preview-pawn.cfg"
+			break
+	game = Run.new(run_seed,PawnLedger.read_item(pawn_path),true,version)
 	game.choose("pick_origin")
 	draw_screen()
 
@@ -189,6 +216,9 @@ func show_cabinet() -> void:
 	button_line("合上橱窗",act.bind("shut_case"),exits)
 
 func show_road() -> void:
+	if game.rules_version >= 18 and game.chapters:
+		show_atlas()
+		return
 	var in_fork: bool = game.stage == Run.Stage.FORK
 	var road = game.road.fork_map if in_fork else game.road
 	heading.text = prefs.word("岔路" if in_fork else game.chapters.heading() if game.chapters else "借火驿道")
@@ -211,6 +241,10 @@ func show_road() -> void:
 	if game.rules_version >= 15:
 		var shortcuts := HFlowContainer.new()
 		box.add_child(shortcuts)
+		if game.can_choose("enter_chapel"):
+			var chapel := button_line("守夜礼拜堂",act.bind("enter_chapel"),shortcuts)
+			Gallery.emblem(chapel,"candle",25)
+			chapel.tooltip_text = "墓园北面传来敲门声。"
 		var stops: Array = ["fork_shrine","fork_rest","fork_out"] if in_fork else ["cabinet","cart","gate","toll","bell_warden","boss"]
 		var shown := 0
 		for stop in stops:
@@ -235,6 +269,126 @@ func show_road() -> void:
 	for id in actions:
 		if id.begins_with("speak:"): button_line(action_caption(id, actions[id]), act.bind(id), row)
 	if not game.events.is_empty() and (not game.chapters or game.events.back() != game.chapters.heading()): label_line(game.events.back())
+
+func atlas_stops() -> Dictionary:
+	var stops := {}
+	var in_fork: bool = game.stage == Run.Stage.FORK
+	var road = game.road.fork_map if in_fork else game.road
+	var available: Array = game.chapter_stops()
+	# Keep the main objective first. Use stable IDs even when a place has
+	# a different caption per chapter or when an encounter has closed.
+	var order := ["fork_out","fork_shrine","fork_rest"] if in_fork else [
+		"gate","toll","bell_warden","boss","cart","cabinet","enter_chapel","ash","pawn",
+		"post","court","grave","imp","watch","cache","dealer","inn"]
+	for id in order:
+		if id == "enter_chapel":
+			if game.can_choose(id): stops[id] = prefs.t("守夜礼拜堂","Night chapel")
+			continue
+		if id not in available: continue
+		var caption: String = road.stop_name(id)
+		if id == "boss" and game.has_finale() and game.all_dead_before_gate(): caption = "镜像队伍"
+		stops[id] = prefs.word(caption)
+	return stops
+
+func atlas_arrival(id: String, source: Control) -> void:
+	# Ignore delayed arrivals from a prior map and never auto-enter while
+	# inventory, settings or the route drawer own the input.
+	if not is_instance_valid(source) or source != atlas_view or get_tree().paused: return
+	if id not in source.stops or not source.close_to(id): return
+	if game.stage not in [Run.Stage.ROAD,Run.Stage.FORK]: return
+	if id == "enter_chapel":
+		if game.can_choose(id):
+			game.chapel.pixel = true
+			act(id)
+		return
+	if not game.advance_at(id): return
+	prefs.play_action("visit:"+id)
+	combat_category = ""
+	draw_screen()
+
+func atlas_party() -> Array:
+	var party := [game.members[game.leader].origin]
+	for id in game.members:
+		if id != game.leader: party.append(game.members[id].origin)
+	return party
+
+func atlas_place() -> String:
+	if game.stage == Run.Stage.FORK: return "岔路"
+	if game.has_finale() and game.all_dead_before_gate(): return AtlasWorld.Places.MIRROR
+	return game.road.chapter
+
+func atlas_location() -> String:
+	if game.stage == Run.Stage.FORK: return game.road.chapter+"/fork"
+	return atlas_place()+"/road"
+
+func show_atlas() -> void:
+	var in_fork: bool = game.stage == Run.Stage.FORK
+	var place := atlas_place()
+	atlas_key = atlas_location()
+	if not is_instance_valid(atlas_view):
+		atlas_view = AtlasWorld.new()
+		atlas_view.name = "AtlasWorld"
+		atlas_view.place = place
+		atlas_view.stops = atlas_stops()
+		atlas_view.spawn = atlas_positions.get(atlas_key,Vector2(0,8))
+		atlas_view.zoom = atlas_zoom
+		atlas_view.roster = atlas_party()
+		atlas_view.process_mode = Node.PROCESS_MODE_PAUSABLE
+		# Allow the input callback to finish before its viewport is detached.
+		atlas_view.entered.connect(atlas_arrival.bind(atlas_view),CONNECT_DEFERRED)
+		place_scene(atlas_view)
+	else:
+		atlas_view.stops = atlas_stops()
+		atlas_view.queue_redraw()
+	var map = atlas_view
+	var chapter: String = prefs.t("最终章","Final chapter") if game.has_finale() else prefs.t("第 %d / %d 章","Chapter %d / %d") % [game.chapters.visited.size(),game.chapters.regular_count]
+	heading.text = chapter+"　"+prefs.word(place)
+	var row := HFlowContainer.new()
+	row.add_theme_constant_override("h_separation",8)
+	box.add_child(row)
+	for stop in map.stops:
+		if row.get_child_count() >= 4: break
+		var button := button_line(map.stops[stop],map.walk_to.bind(stop),row)
+		button.set_meta("atlas_stop",stop)
+		button.custom_minimum_size.y = 42.
+		button.tooltip_text = prefs.t("走近后互动，手动移动可中断。","Walk there and interact. Move to cancel.")
+		if row.get_child_count() == 1:
+			button.add_theme_color_override("font_color",Color("f4cb80"))
+			Gallery.emblem(button,"out" if stop in ["boss","fork_out"] else "candle",22)
+	var keys := Label.new()
+	keys.text = prefs.t("WASD 移动　Shift 奔跑　%s 互动　%s 全部地点","WASD move    Shift run    %s interact    %s all locations") % [prefs.key_text("interact"),prefs.key_text("map")]
+	keys.add_theme_font_size_override("font_size",15)
+	keys.add_theme_color_override("font_color",Color("bdafa5"))
+	box.add_child(keys)
+	var leader: Dictionary = game.members[game.leader]
+	label_line(prefs.t("%s　生命 %d / %d　金币 %d","%s   HP %d / %d   Gold %d") % [prefs.word(leader.name),leader.hp,leader.max_hp,game.coins],16)
+	if not in_fork and not game.has_finale():
+		var cleared := 0
+		for id in ["gate","toll","bell_warden"]:
+			if game.road.creatures.resolved.has(id): cleared += 1
+		var progress := HBoxContainer.new()
+		details.add_child(progress)
+		progress.add_theme_constant_override("separation",7)
+		var caption := Label.new()
+		caption.text = prefs.t("已击败拦路者　%d / 3","Road cleared    %d / 3") % cleared
+		caption.add_theme_font_size_override("font_size",15)
+		caption.add_theme_color_override("font_color",Color("d6ba91"))
+		progress.add_child(caption)
+		for n in 3:
+			var notch := ColorRect.new()
+			notch.custom_minimum_size = Vector2(22,4)
+			notch.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			notch.color = Color("ddad66") if n < cleared else Color("54414a")
+			progress.add_child(notch)
+	if not in_fork and game.members.size()>1:
+		var people := HFlowContainer.new()
+		box.add_child(people)
+		for id in game.members:
+			if id == game.road.speaker: continue
+			var speak := "speak:"+str(id)
+			if game.can_choose(speak): button_line(action_caption(speak,"由%s出面" % game.members[id].name),act.bind(speak),people)
+		label_line(prefs.t("出面者　","Speaker    ")+prefs.word(game.members[game.road.speaker].name),15)
+	if not game.events.is_empty() and game.events.back() != game.chapters.heading(): label_line(game.events.back(),15)
 
 func show_surface() -> Control:
 	var board := Surface.new()
@@ -319,10 +473,24 @@ func draft_cards(actions: Dictionary) -> void:
 
 func draw_screen() -> void:
 	score.for_story(game)
+	var keep_atlas := false
+	if is_instance_valid(atlas_view) and not atlas_key.is_empty():
+		atlas_positions[atlas_key] = atlas_view.at
+		atlas_zoom = atlas_view.zoom
+		# Inventory edits and a new speaker only affect the dock. Keep the
+		# live camera and navigation when the actors and locations match.
+		if game.rules_version >= 18 and game.stage in [Run.Stage.ROAD,Run.Stage.FORK]:
+			keep_atlas = atlas_key == atlas_location() and atlas_view.roster == atlas_party() and atlas_view.stops.keys() == atlas_stops().keys()
+	if not keep_atlas: atlas_view = null
+	var in_chapel: bool = game.stage == Run.Stage.CHAPEL
+	var keep: bool = in_chapel and is_instance_valid(chapel_view) and chapel_view.state == game.chapel
 	for region in [box,world,details]:
 		for node in region.get_children():
+			if keep and node == chapel_view: continue
+			if keep_atlas and node == atlas_view: continue
 			region.remove_child(node)
 			node.queue_free()
+	if not keep: chapel_view = null
 	box.size_flags_vertical = Control.SIZE_EXPAND_FILL if game.stage == Run.Stage.ORIGIN else Control.SIZE_SHRINK_BEGIN
 	world.visible = game.stage != Run.Stage.ORIGIN
 	dock.ornamented = world.visible
@@ -335,6 +503,16 @@ func draw_screen() -> void:
 		notes.scroll_vertical = 0
 		last_stage = game.stage
 	toolbar.visible = game.stage != Run.Stage.ORIGIN
+	if in_chapel:
+		if keep:
+			chapel_view.refresh()
+		else:
+			chapel_view = preload("res://chapel_director.gd").new()
+			chapel_view.name = "Chapel"
+			chapel_view.state = game.chapel
+			chapel_view.journey = self
+			place_scene(chapel_view)
+		return
 	if game.stage == Run.Stage.ORIGIN:
 		show_origins()
 		return
@@ -349,7 +527,7 @@ func draw_screen() -> void:
 		spread.options = game.chapters.offered.duplicate()
 		spread.submitted.connect(act)
 		place_scene(spread)
-		var final_turn: bool = game.chapters.visited.size() >= game.chapters.REGULAR_COUNT
+		var final_turn: bool = game.chapters.visited.size() >= game.chapters.regular_count
 		heading.text = prefs.t("最终章" if final_turn else "魔人故事 · 章节岔路","Last chapter" if final_turn else "Fork in the story")
 		var options: Dictionary = game.options()
 		var directions := HFlowContainer.new()
@@ -429,10 +607,16 @@ func draw_screen() -> void:
 		if game.rules_version >= 13 and game.road.distracted: line = "走私犯正用双手撑着自己的货运图。桌角的铜钥匙无人看管。"
 		if game.road.refuses(): line = "「你们到底谁说了算？今天到此为止。」"
 		label_line(line)
+	elif game.stage == Run.Stage.GATE and game.road and game.road.creatures and game.road.creatures.must_defeat("gate"):
+		label_line("守卫把长杆横在路上。先打赢他，放他走也能通过。")
 	elif game.road and game.stage in [Run.Stage.GATE,Run.Stage.BOSS] and game.road.refuses():
 		label_line("对方收起桌上的东西，示意你们离开。")
 	elif game.stage == Run.Stage.CREATURE:
 		if game.road.npc == "imp": label_line("小鬼蹲在路边，专心数着口袋里的 %d 件东西。它没有拦你。" % game.road.creatures.lots.imp.size())
+		elif game.road.creatures.must_defeat(game.road.npc):
+			if game.road.npc == "toll": label_line("差役折断验票杆，往后退了一步，等你先出手。")
+			elif game.road.chapter == "昨日法庭": label_line("审判席早已空了。先判官留下的判词，还在墙里一遍遍回响。")
+			else: label_line("%s堵住了出口。第五声将重创全队，缴械可以打断连响。" % game.road.stop_name("bell_warden"))
 		elif game.road.npc == "bell_warden": label_line("「末班钟少了一只铃。」收钟人扯紧钟绳，堵住出口。")
 		else: label_line("差役把验票杆横在路上。「说出这班守卫的交接暗号，我就放行。」" if not game.road.assaulted.has("toll") else "差役认出了你，只肯动手。")
 		if game.road.creatures.swift.has(game.road.npc): label_line("疾速：对方比你快，无法逃过。")

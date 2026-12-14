@@ -29,7 +29,7 @@ func _ready() -> void:
 	prefs = get_node("/root/Preferences")
 	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	overlay.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	overlay.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	overlay.draw.connect(paint)
 	add_child(overlay)
 	art = Etching.new(overlay,1.)
@@ -237,9 +237,9 @@ func paint_meeting() -> void:
 	var actor := "guard" if gate else "smuggler"
 	var height := minf(size.y*.69,size.x*.24)
 	var speaker: String = sample.road.speaker
-	stage.puppet("guest",speaker,size*Vector2(.27,.86),height,.58)
+	Figure.place(stage,"guest",speaker,size*Vector2(.27,.86),height,1.,0.,false,false,0.,0.)
 	if gate or sample.road.closed=="":
-		stage.puppet("host",actor,size*Vector2(.73,.86),height*1.1,-.55)
+		Figure.place(stage,"host",actor,size*Vector2(.73,.86),height*1.1,-1.,0.,false,false,0.,0.)
 		plate(size*Vector2(.73,.9),prefs.t("岗哨守卫","Watchman") if gate else prefs.t("走私犯","Smuggler"),160)
 	plate(size*Vector2(.27,.9),prefs.t("警长","Sheriff") if speaker=="sheriff" else prefs.t("扒手","Pickpocket"),160)
 	if sample.road.closed=="":
@@ -248,7 +248,7 @@ func paint_meeting() -> void:
 		for i in count: art.diamond(Vector2(mid.x+(i-(count-1)*.5)*18.,55),5,7,GOLD)
 	if topic!=guide.Lesson.ENCOUNTER: return
 	if step in [3,4,5,6]:
-		Gallery.standing(overlay,Gallery.texture("cache"),mid+Vector2(0,69),114)
+		Gallery.standing(overlay,Gallery.Pixels.icon("cache",52),mid+Vector2(0,69),114)
 		if step==5:
 			Gallery.standing(overlay,Gallery.item("警徽"),mid+Vector2(0,18),68.)
 			areas[0] = plate(mid+Vector2(0,86),prefs.t("出示警徽","Show badge"),145,true).expand(mid-Vector2(0,40))
@@ -303,7 +303,7 @@ func paint_battle() -> void:
 		var h := height*(1.36 if i==3 else 1.)
 		var target := (step==5 and i==3) or (step==10 and i<2)
 		var actor := active and fight.turn==id
-		var foot := Vector2(x,size.y-54)
+		var foot := Vector2(x,size.y-54.-(3.4 if i==3 else (2-i))*size.y*.032)
 		if i!=3 or not fight or fight.result!="victory":
 			Figure.place(stage,id,role,foot,h,-1. if i==3 else 1.,0.,false,target,0.,0.)
 		if target:
@@ -317,7 +317,7 @@ func paint_battle() -> void:
 		var points: int = fight.ap if actor else position_points[i]
 		if hp<=0: points = 0
 		var tint := GOLD if actor or target else MILK
-		var at := Vector2(x,size.y-34)
+		var at := foot+Vector2(0,20)
 		art.panel(Rect2(at-Vector2(62,17),Vector2(124,47)),DARK,6,GOLD if actor else Color("#836a5e"))
 		line(at,labels[i]+"  "+str(hp),115,tint,14)
 		if guard>0:

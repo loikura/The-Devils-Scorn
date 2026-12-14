@@ -5,6 +5,9 @@ const Figure = preload("res://battle_figure.gd")
 const Motion = preload("res://battle_motion.gd")
 const InkFX = preload("res://battle_ink.gd")
 const FinalFrame = preload("res://battle_epilogue.gd")
+const Foley = preload("res://night_foley.gd")
+const District = preload("res://battle_district.gd")
+const Chapters = preload("res://core/chapters.gd")
 const INK := Color("#17141c")
 const PAPER := Color("#f4e6cd")
 const BRASS := Color("#e8bb77")
@@ -44,14 +47,13 @@ static func paint(board) -> void:
 	var sweep: bool = active and sweeps_field(board, b)
 	var friendly_fire := false
 	var cells := formation_layout(b,rows,size)
-	var y := size.y - 94.
 	for side in 2:
 		var row: Array = rows[side]
 		for i in row.size():
 			var id: String = row[i]
 			var cell:Dictionary=cells[id]
 			var plate_width:float=cell.plate
-			var foot := Vector2(roundf(cell.x), y)
+			var foot := Vector2(roundf(cell.x),roundf(cell.y))
 			if align<1. and previous.has(id): foot=Vector2(previous[id].foot).lerp(foot,align)
 			var action := str(board.target_actions.get(id, board.target_actions.get("all","") if side == 1 else ""))
 			var hit_key := action + "|" + id
@@ -94,45 +96,58 @@ static func commanding(b) -> bool:
 	return not b.mirror and not b.cart_fight and not b.gate_fight and b.creature not in ["imp","toll"]
 
 static func formation_layout(b, rows:Array, size:Vector2) -> Dictionary:
-	# Give the leader a wider slot *wherever* a pull or shove placed them.
-	# Keep click bounds in the same coordinate system as the art and bars.
-	var lineup:Array=rows[0].duplicate()
-	lineup.reverse()
-	lineup.append_array(rows[1])
-	var has_chief:=commanding(b) and "boss" in lineup
-	var weights:=lineup.size()+(.78 if has_chief else 0.)
-	var spacing:=minf(size.x*.97/(weights+.46),size.y*.433)
-	var margin:=maxf(spacing*.60,(size.x-weights*spacing)*.288)
-	margin=minf(margin,(size.x-weights*spacing-spacing*.46)*.5)
+	# Separate the two blocking lines so losing an escort doesn't drag the
+	# opposing party across the stage. A pulled chief keeps its wider slot.
 	var cells:={}
-	for index in lineup.size():
-		var left:bool=index<rows[0].size()
-		var reverse:=index if left else lineup.size()-1-index
-		var slot:String=lineup[index]
-		var chief:=slot=="boss" and has_chief
-		var width:=spacing*(1.78 if chief else 1.)
-		var padding:=spacing*.78 if not left and has_chief and lineup.find("boss")>index else 0.
-		var anchor:=margin+spacing*reverse+padding+.5*width
-		var art:=actor_key(b,slot)
-		var escort:=art in Figure.RETINUE
-		var factor:=.412 if left or b.mirror else .48
-		if chief:
-			factor=.70 if b.finale!="" else (.60 if b.trial or b.merchant!="" else .663)
-		elif art=="imp": factor=.32
-		elif escort: factor=.311 if slot=="guard" else .245
-		var gap:=79. if chief else 99.
-		var limit:=minf(size.y*factor,maxf(10.,size.y-94.-gap))
-		if left or b.mirror: limit=minf(limit,size.x*.172)
-		var breadth:=width*(.967 if chief else .88)
-		if escort: breadth=width*(.90 if slot=="guard" else .716)
-		var height:=minf(limit,breadth/Figure.aspect(art))
-		var plate:=minf(width-10.,296. if chief else 192.)
-		cells[slot]={"x":anchor if left else size.x-anchor,"width":width,"plate":plate,"height":height,"chief":chief}
+	var field := minf(size.x,size.y*2.38)
+	var base := size.y-89.
+	var rise := minf(maxf(0.,base-145.)*.32,field*.055)
+	for side in 2:
+		var allies := side==0
+		var ranks:Array=rows[side]
+		var big := not allies and commanding(b) and "boss" in ranks
+		var scale_ := 1.80 if big else 1.
+		var unit := minf(field*(.132 if allies else .117),field*.46/(ranks.size()+scale_-.99))
+		var midpoint := size.x*.5+field*(-.243 if allies else .244)
+		if b.creature=="watchman" and allies and ranks.size()==3:
+			# Shoulder room at the west pillar, including a full hit recoil.
+			unit=minf(unit,size.y*.258)
+			midpoint=maxf(midpoint,size.x*.5-size.y*.495)
+		if ranks.size()==1:
+			midpoint=size.x*.5+field*(-.224 if allies else .218)
+			unit=field*.149
+		var dir := -1. if allies else 1.
+		var edge := midpoint-dir*unit*(ranks.size()+scale_-1.)*.5
+		for i in ranks.size():
+			var slot:String=ranks[i]
+			var chief := big and slot=="boss"
+			var width := unit*(scale_ if chief else 1.)
+			var x := edge+dir*width*.5
+			edge+=dir*width
+			var y := base-rise*(ranks.size()-1-i)*.267 if allies else base-rise*(1.-.244*(ranks.size()-1-i))
+			var art := actor_key(b,slot)
+			var escort := art in Figure.RETINUE
+			var factor := .304 if allies or b.mirror else .375
+			if chief: factor=.636 if b.finale!="" or art=="watchman" else .557
+			elif art=="imp": factor=.263
+			elif escort: factor=.249 if slot=="guard" else .211
+			var room := maxf(12.,y-83.)
+			var breadth:=width*(.952 if chief else .86)
+			if escort: breadth=width*(.835 if slot=="guard" else .728)
+			var height:=minf(minf(size.y*factor,room),breadth/Figure.aspect(art))
+			if allies or b.mirror: height=minf(height,field*.131)
+			var plate:=minf(maxf(width-9.,10.),257. if chief else 159.)
+			cells[slot]={"x":x,"y":y,"width":width,"plate":plate,"height":height,"chief":chief}
 	return cells
 
 static func backdrop(board,size:Vector2,train:bool,frame:Dictionary) -> void:
-	var punch:float=frame.focus*.051
-	board.stage.scene(board,(11.8 if train else 13.5)*(1.-punch),1.-94./size.y,.196116-.334*punch)
+	var punch:float=frame.focus*.064
+	var span:float=(11.8 if train else 13.5)*(1.-punch)
+	var pitch:float=.246-.297*punch
+	# Leave all feet on the terrace, in front of the back rail.
+	var nearest:=size.y-89.
+	var rise:=minf(maxf(0.,nearest-145.)*.32,minf(size.x,size.y*2.38)*.055)
+	board.stage.scene(board,span,(nearest-rise)/size.y,pitch)
 	if shadow == null:
 		var colors := Gradient.new()
 		colors.offsets = PackedFloat32Array([0,.18,.36,.62,.82,1])
@@ -168,12 +183,17 @@ static func actor_key(b, id: String) -> String:
 		if not b.finale.is_empty(): return b.finale
 		if b.cart_fight: return "smuggler"
 		if b.gate_fight: return "guard"
+		if b.creature=="bell_warden" and b.flight and b.flight.chapter_guardian!="":
+			return District.GARB.get(Chapters.GUARDIANS.find_key(b.flight.chapter_guardian),"boss")
+		if b.creature=="toll": return "archer"
 		if b.creature != "": return b.creature
 		if b.merchant != "": return b.merchant
 		if b.trial: return "judge"
 	return id.trim_prefix("mirror_")
 
 static func unit_name(b, id: String, prefs) -> String:
+	if id=="boss" and b.creature=="bell_warden" and b.flight and b.flight.chapter_guardian!="":
+		return prefs.word(b.flight.chapter_guardian)
 	if id in ["guard","archer"] and b.Finale.ENTOURAGE.has(b.finale):
 		var names: Array = b.Finale.ENTOURAGE[b.finale]
 		var index := 1 if id=="guard" else 2
@@ -247,6 +267,13 @@ static func header(board,b,prefs,size: Vector2,active: bool,sweep: bool,friendly
 		caption(board,Vector2(size.x-137,28),prefs.t("下一位  ·  ","Next  ·  ")+unit_name(b,id,prefs),243.,17,hue)
 		break
 	var hint := target_hint(board,b,prefs,sweep,friendly_fire)
+	if b.creature=="watchman" and hint=="":
+		# Guard can already be spent in the resolved journal while its
+		# rebound is still on screen. Hold the next forecast until then.
+		var reel:Dictionary=board.get_meta("reel",{})
+		if not reel.is_empty() and reel.clock<reel.length:
+			for shot in reel.shots:
+				if shot.has("toll"): return
 	if hint == "": hint = hazard(b,prefs)
 	if hint != "": caption(board,center+Vector2(0,33),hint,size.x*.48,16,PAPER)
 
@@ -291,6 +318,11 @@ static func hazard(b, prefs) -> String:
 		if b.merchant == "dealer": return prefs.t("再攻击 %d 次触发找零","Counter after %d more attacks")%(3-b.dealer_attacks%3)
 		if b.merchant == "pawn" and b.units.boss.guard > 0: return prefs.t("封当盾  ·  每锤 +2","Shielded  ·  Hammer +2")
 	if b.creature == "imp" and not b.hit_by_party: return prefs.t("小鬼正忙着清点口袋","Busy counting trinkets")
+	if b.creature == "watchman":
+		if b.units.boss.has("disarmed"): return prefs.t("铃已脱手  ·  第四声将中断","Bell disarmed  ·  Fourth toll interrupted")
+		for id in b.living(0):
+			if b.units[id].guard>0: return prefs.t("举盾应声  ·  第四声将折返","Shield raised  ·  Fourth toll rebounds")
+		return prefs.t("第四声波及全队  ·  举盾可反弹","The fourth toll hits everyone  ·  Guard to reflect")
 	if b.creature == "bell_warden": return prefs.t("第五响  ·  全体额外受伤","The fifth toll hits harder")
 	if b.cart_fight and b.enraged: return prefs.t("已激怒  ·  不再留力防御","Enraged  ·  No defensive reserve")
 	if b.units.has("archer") and b.units.archer.hp > 0:
@@ -313,21 +345,20 @@ static func statuses(prefs,b,id: String,unit: Dictionary) -> String:
 	return " · ".join(states)
 
 static func shadow_ring(board,foot: Vector2,span: float,acting: bool,eligible: bool,hovered: bool,hue: Color) -> void:
-	var size := span * .43
+	if not acting and not eligible: return
+	var size := span * (.40 if hovered else .334)
 	board.draw_set_transform(foot,0,Vector2(1,.155))
-	board.draw_circle(Vector2.ZERO,size*.93,Color("#0b071357"),true,-1,true)
-	board.draw_circle(Vector2.ZERO,size*.65,Color("#09081058"),true,-1,true)
-	if acting or eligible:
-		var tint := FOCUS if acting else hue
-		board.draw_circle(Vector2.ZERO,size,Color(tint,.25 if hovered else .097),true,-1,true)
-		board.draw_arc(Vector2.ZERO,size,.13,PI-.13,48,tint,6.0 if hovered else 4.0,true)
+	var tint := FOCUS if acting else hue
+	if hovered: board.draw_circle(Vector2.ZERO,size,Color(tint,.12),true,-1,true)
+	if acting or hovered:
+		board.draw_arc(Vector2.ZERO,size,.23,PI-.23,40,Color(tint,.85),4.5 if hovered else 2.9,true)
 	board.draw_set_transform_matrix(Transform2D.IDENTITY)
 	if not eligible: return
 	for sign_ in [-1,1]:
 		var tip := foot + Vector2(sign_*(size-7 if hovered else size),-3)
 		var base := tip + Vector2((10 if hovered else 7)*sign_,0)
 		var point:=PackedVector2Array([tip,base-Vector2(0,4),base+Vector2(0,4)])
-		board.draw_colored_polygon(point,FOCUS if hovered else hue)
+		board.draw_colored_polygon(point,FOCUS if hovered else Color(hue,.81))
 
 static func paint_actor(board,slot:String,key:String,foot:Vector2,bounds:Vector2,side:int,chief:bool,hovered:bool,frame:Dictionary) -> Dictionary:
 	var facing:=1. if side==0 else -1.
@@ -336,14 +367,16 @@ static func paint_actor(board,slot:String,key:String,foot:Vector2,bounds:Vector2
 	var height:=bounds.y
 	var slack:float=minf(foot.x,board.size.x-foot.x)-height*Figure.aspect(key)*.5
 	recoil*=clampf(slack/42.,.12,.91)
-	var range_px:=minf(bounds.x*.193,47.)
-	var offset:=Vector2(facing*range_px*(swing-.41*recoil),-3.6*swing-4.*recoil)
+	var range_px:=minf(bounds.x*.224,57.)
+	var travel:=range_px*(swing-.41*recoil)
+	var offset:=Vector2(facing*travel,-facing*travel*.216-4.*recoil)
 	offset+=Vector2(3.2,1.9)*frame.jump
 	var lean:=facing*(.068*recoil-.063*swing)
 	Figure.place(board.stage,slot,key,foot+offset,height,facing,lean,chief,hovered,recoil,swing)
 	var center:=foot+offset-Vector2(0,height*.50)
 	var reach:Vector2={"scavenger":Vector2(.148,.721),"sheriff":Vector2(.146,.685),
-		"thief":Vector2(.171,.695),"smuggler":Vector2(.153,.753),"plague":Vector2(.184,.603)}.get(key,Vector2(.156,.611))
+		"thief":Vector2(.171,.695),"smuggler":Vector2(.153,.753),"plague":Vector2(.184,.603),
+		"watchman":Vector2(-.082,.306)}.get(key,Vector2(.156,.611))
 	var hand:=foot+offset+Vector2(facing*reach.x,-reach.y)*height
 	return {"center":center,"hand":hand,"height":height,"side":side,"art":key,"foot":foot,"span":bounds.x,"chief":chief}
 
@@ -391,5 +424,22 @@ static func refresh_beat(board,b) -> void:
 	if clip.is_empty() or clip.clock>=clip.length:return
 	var tween:Tween=board.create_tween()
 	tween.tween_method(func(t:float):
+		if b.creature=="watchman" and DisplayServer.get_name()!="headless":
+			for shot in clip.shots:
+				if shot.has("toll") and not shot.has("heard") and t>=shot.start:
+					shot.heard=true
+					if t-shot.start<.14: sound_toll(board,shot)
 		clip.clock=t
 		board.queue_redraw(),clip.clock,clip.length,clip.length-clip.clock)
+
+static func sound_toll(board,shot:Dictionary) -> void:
+	if board.stage.in_nave() and board.stage.cast.has("boss"):
+		board.stage.model.toll(board.stage.cast.boss.position,shot.toll==4)
+	var bell:=AudioStreamPlayer.new()
+	bell.stream=Foley.sound("bell" if shot.toll==4 else "guard")
+	bell.pitch_scale=1.31 if shot.aims.has("boss") else [.95,.82,1.23,.63][mini(shot.toll-1,3)]
+	bell.bus="SFX"
+	bell.volume_db=-5.
+	board.add_child(bell)
+	bell.finished.connect(bell.queue_free)
+	bell.play()

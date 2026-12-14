@@ -1,5 +1,7 @@
 extends Control
 const Gallery = preload("res://gallery.gd")
+const Figure = preload("res://battle_figure.gd")
+const District = preload("res://battle_district.gd")
 signal submitted(action: String)
 var chapter: String
 var landmark := "cabinet"
@@ -16,7 +18,7 @@ func _ready() -> void:
 	set_process(landmark=="cabinet")
 	custom_minimum_size = Vector2(0,134)
 	clip_contents = true
-	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	mouse_filter = Control.MOUSE_FILTER_STOP if landmark=="cabinet" else Control.MOUSE_FILTER_IGNORE
 	mouse_exited.connect(func(): highlight(-1))
 
@@ -59,19 +61,21 @@ func _draw() -> void:
 	var subject: String = {"gate":"guard","toll":"guard","bell_warden":"boss","imp":"imp","pawn":"pawn","dealer":"dealer","court":"judge","grave":"patient","post":"archer","boss":"boss","cart":"smuggler"}.get(landmark,"")
 	if landmark=="boss" and game.has_finale():
 		subject = main_id if game.all_dead_before_gate() else game.road.finale
+	if landmark=="bell_warden":subject=District.GARB.get(chapter,"boss")
+	if landmark=="toll":subject="archer"
 	stage.scene(self,8.5,.857,.155)
 	var standing_y := size.y*.857
 	if subject!="":
-		var ht := .48 if subject=="imp" else .71 if subject=="boss" or Gallery.FINAL.has(subject) else .608
-		if main_id!="": stage.puppet("hero",main_id,Vector2(size.x*.282,standing_y),size.y*.581,.66)
-		stage.puppet("stranger",subject,Vector2(size.x*.715,standing_y),size.y*ht,-.63)
+		var ht := .418 if subject=="imp" else .704 if landmark=="bell_warden" or subject=="boss" or Gallery.FINAL.has(subject) else .553
+		if main_id!="": Figure.place(stage,"hero",main_id,Vector2(size.x*.282,standing_y),size.y*.432,1.,0.,false,false,0.,0.)
+		Figure.place(stage,"stranger",subject,Vector2(size.x*.715,standing_y),size.y*ht,-1.,0.,false,false,0.,0.)
 	elif landmark=="end":
-		if main_id!="": stage.puppet("hero",main_id,Vector2(size.x*.5,standing_y),size.y*.64,0.)
+		if main_id!="": Figure.place(stage,"hero",main_id,Vector2(size.x*.5,standing_y),size.y*.53,0.,0.,false,false,0.,0.)
 	else:
 		var prop: Node3D = stage.scenery("altar" if landmark=="altar" else "gate")
 		prop.position = Vector3(1.32,0,4.27)
 		prop.scale = Vector3.ONE*.68
-		if main_id!="": stage.puppet("hero",main_id,Vector2(size.x*.302,standing_y),size.y*.58,.45)
+		if main_id!="": Figure.place(stage,"hero",main_id,Vector2(size.x*.302,standing_y),size.y*.433,1.,0.,false,false,0.,0.)
 
 func show_counter() -> void:
 	var span := size.x

@@ -50,6 +50,7 @@ static func track(b, old: Dictionary, history: Array) -> Array:
 	var loss := {}
 	var last := {}
 	var marker := ""
+	var ringing := 0
 	var active := {}
 	var lines: Array = b.journal.slice(old.journal)
 	var skip := not lines.is_empty() and (str(lines.front()).contains("因怠惰") or str(lines.front()).contains("被镜像识破"))
@@ -62,6 +63,18 @@ static func track(b, old: Dictionary, history: Array) -> Array:
 				aim(active,target if family=="relic" and b.units.has(target) else first)
 			pieces.append(active)
 	for row: String in lines:
+		if b.creature=="watchman" and row.begins_with("第四声"):
+			# The rules report the outcome *after* applying the last hit.
+			# A disarmed keeper produces no hit at all.
+			if row.begins_with("第四声被缴械"):
+				active=entry("boss","silence","第四声中断",0)
+				pieces.append(active)
+			elif active.get("toll",0)==4:
+				active.ap=2
+				active.title="第四声折返" if row.begins_with("第四声折返") else "第四声"
+			ringing=0
+			active={}
+			continue
 		if row.contains("使用") and row.ends_with("。"):
 			var source: String = names.get(row.get_slice("使用",0),"")
 			var skill := row.get_slice("使用",1).trim_suffix("。")
@@ -97,6 +110,11 @@ static func track(b, old: Dictionary, history: Array) -> Array:
 		# enemy attacks. A single-target attack is also finished after its
 		# first impact. Handle splash and multi-target toxins as one gesture.
 		var separate:=false
+		var keeper:bool=b.creature=="watchman" and source=="boss"
+		if keeper and active.has("toll"):
+			# Each toll touches every living target once. A duplicate target
+			# opens the next beat. A rebound strikes the keeper alone.
+			separate=active.aims.has(victim) or victim=="boss"
 		if not active.is_empty() and active.title!="" and b.Skills.DATA.has(active.title):
 			separate=active.title not in b.Skills.OFFENSIVE or (not active.aims.is_empty() and active.title!="瘟云" and b.units[source].get("role")!="plague")
 		# Four-point finales have one hit per victim, followed by a possible
@@ -108,6 +126,9 @@ static func track(b, old: Dictionary, history: Array) -> Array:
 			if marker=="" and b.units[source].get("role",source)=="plague": skin="poison"
 			var signature:=marker!="" and marker!="bell"
 			active=entry(source,skin,"",4 if signature else 1)
+			if keeper:
+				ringing+=1
+				active.toll=ringing
 			if signature: active.signature=true
 			pieces.append(active)
 		marker=""
@@ -159,11 +180,12 @@ static func edit(pieces:Array, from_rows:Array) -> Dictionary:
 	var at := 0.
 	var fell := {}
 	for shot in pieces:
+		if shot.get("toll",0)==4 or shot.style=="silence": at+=.124
 		shot.start=at
 		for id in shot.aims:
 			if shot.aims[id].fell: fell[id]=at+.19
-		at+=stride
-	return {"shots":pieces,"length":at-stride+.66 if not pieces.is_empty() else 0.,"clock":0.,"fell":fell,"from_rows":from_rows}
+		at+=.176 if shot.has("toll") else stride
+	return {"shots":pieces,"length":pieces.back().start+.66 if not pieces.is_empty() else 0.,"clock":0.,"fell":fell,"from_rows":from_rows}
 
 static func pulse(clip:Dictionary) -> Dictionary:
 	var frame := {"source":"","strike":0.,"hurt":{},"jump":0.,"index":0,"focus":0.,"visible":[]}
@@ -175,6 +197,7 @@ static func pulse(clip:Dictionary) -> Dictionary:
 		if t<0.: continue
 		if t>.66: continue
 		frame.visible.append(shot)
+		if shot.style=="silence": continue
 		var ap:int=shot.ap
 		var emphasis:=clampf((ap-2.)/3.,0.,1.)
 		var weight:=sin(clampf(t/.343,0.,1.)*PI)*minf(.26+.205*ap,1.)

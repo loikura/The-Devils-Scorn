@@ -16,7 +16,14 @@ const CLAPPER := "亡铃的舌头"
 const GROOM := "纸新郎"
 const REGIONAL_PAIRS := {
 	"借火驿道":[LUNCHBOX,MATCH],
+	"无针钟楼":[CLAPPER,HAND],
 	"昨日法庭":[AFFIDAVIT,HAND],
+	"不散场马戏团":[TOOTH,THREAD],
+	"失页书库":[AFFIDAVIT,BONE],
+	"赊命酒馆":[LUNCHBOX,JAR],
+	"断旗军营":[COUPON,VEIL],
+	"黑蜡陈列馆":[WAX,GROOM],
+	"沉井铸币厂":[COUPON,MATCH],
 	"预葬墓园":[CLAPPER,GROOM]
 }
 const DESCRIPTIONS := {
@@ -46,8 +53,25 @@ const TABLE_ACTIONS := {
 const COMBAT := [EYE,THREAD,VEIL,JAR,BONE,MATCH,HAND,GROOM]
 const CASES := {
 	"借火驿道":["无人的肉铺","肉铺的门早已钉死。橱窗里那颗眼球还会跟着客人转。","把干粮放上绞盘"],
+	"无针钟楼":["迟到的报时窗","窗里的钟只有一格空白。一个声音请你写下迟到的那个小时。","撕一角纸，补上钟面"],
 	"昨日法庭":["失物认领庭","抽屉里伸出三只小手。书记员已经死了，它们还在递交失物。","替死人登一笔账"],
+	"不散场马戏团":["提线台","木偶的线全断了。听见你走过，它仍鞠了一躬。","用笔替木偶撑起脊背"],
+	"失页书库":["退书口","退书口卡着一封没有署名的遗嘱。门缝里传来咀嚼纸页的声音。","塞进去一张白纸"],
+	"赊命酒馆":["隔夜饭桌","空椅前的汤还冒着热气。碗底露出小小的一行字，酒钱记在来世。","把干粮掰进汤里"],
+	"断旗军营":["缺席者的铺位","下铺的毯子叠得整整齐齐，枕头底下还有一道未愈的伤口。","捆好那道伤口"],
+	"黑蜡陈列馆":["未完成的手模","倒扣的手模轻轻敲桌。指缝里夹着一根看不见的笔。","把笔递给它"],
+	"沉井铸币厂":["井底的工钱","井里有人在数钱。每数到第十三枚，声音便从头开始。","往井下放一份干粮"],
 	"预葬墓园":["未亡人的嫁妆","棺盖上摆着三件嫁妆。新娘还在里面，一下一下替你数零钱。","替新娘守夜"]
+}
+# [payment from the speaker's own inventory, reward, outcome]
+const BARTERS := {
+	"无针钟楼":["纸",HAND,"钟响了一次。一根时针落在你袖口里。"],
+	"不散场马戏团":["笔",THREAD,"木偶终于站直了，把最后一根黑线绕在你指节上。"],
+	"失页书库":["纸",BONE,"纸被啃得干干净净，退书口吐出了一枚蛹。"],
+	"赊命酒馆":["干粮",LUNCHBOX,"汤碗缩成一只空饭盒。盒盖咬了咬你的指尖。"],
+	"断旗军营":["备用止血包",VEIL,"血止住了。有人把一方黑纱塞进你手里。"],
+	"黑蜡陈列馆":["笔",WAX,"手模写完遗言，连同那只蜡手一起脱了下来。"],
+	"沉井铸币厂":["干粮",COUPON,"井下终于数到了十四。吊篮里夹着一张欠条。"]
 }
 var offers: Array = []
 var taken := false
@@ -62,6 +86,10 @@ func _init(seed_value: int, region := "") -> void:
 	r.seed = seed_value ^ 0x62C4B
 	var talk := [TOOTH,COUPON,WAX]
 	var fight := [THREAD,VEIL,JAR,BONE]
+	if BARTERS.has(region):
+		# The random slots must not add a second regional specialty.
+		talk.erase(REGIONAL_PAIRS[region][0])
+		fight.erase(REGIONAL_PAIRS[region][1])
 	offers = [EYE,talk[r.randi_range(0,talk.size()-1)],fight[r.randi_range(0,fight.size()-1)]]
 	# The original draw is also used for v15 replays. Regional stock never advances run RNG.
 	if REGIONAL_PAIRS.has(region):
@@ -73,6 +101,9 @@ static func price(item: String) -> int:
 
 func side_offer(game) -> Dictionary:
 	var actor: Dictionary = game.members[game.road.speaker]
+	if game.road.chapter in BARTERS:
+		var barter: Array = BARTERS[game.road.chapter]
+		return {"item":barter[1],"cost":barter[0],"ready":barter[0] in actor.items}
 	match game.road.chapter:
 		"借火驿道":
 			return {"item":EYE,"cost":"一份干粮","ready":"干粮" in actor.items}
@@ -102,9 +133,13 @@ func choose(game, action: String) -> void:
 			"昨日法庭":
 				if actor.origin != "judge": actor.items.erase("纸")
 			"预葬墓园": actor.hp -= 3
+			_: actor.items.erase(BARTERS[game.road.chapter][0])
 		game.receive(game.road.speaker,[item])
 		taken = true
-		game.events.append({"借火驿道":"绞盘嚼完干粮，屠夫的眼球自己滚进你手里。","昨日法庭":"原告一栏的死人终于有了签名。书记员的手递出一张棺材铺的欠条。","预葬墓园":"天快亮时，你少了 3 点生命。新娘把面纱从棺缝里塞给你。"}[game.road.chapter])
+		if game.road.chapter in BARTERS:
+			game.events.append(BARTERS[game.road.chapter][2])
+		else:
+			game.events.append({"借火驿道":"绞盘嚼完干粮，屠夫的眼球自己滚进你手里。","昨日法庭":"原告一栏的死人终于有了签名。书记员的手递出一张棺材铺的欠条。","预葬墓园":"天快亮时，你少了 3 点生命。新娘把面纱从棺缝里塞给你。"}[game.road.chapter])
 	elif action.begins_with("claim:"):
 		var item := action.trim_prefix("claim:")
 		game.coins -= price(item)

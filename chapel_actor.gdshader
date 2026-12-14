@@ -12,6 +12,8 @@ uniform float frame_ratio = 0.;
 uniform float shine;
 uniform bool pixel;
 uniform float glow = 0.;
+uniform float clock;
+uniform float indoor;
 void vertex() {
 	// Stand the illustrated cel in camera space with a hinge at its feet.
 	// Its actual foot stays on the path for every heading and pitch.
@@ -39,8 +41,13 @@ void fragment() {
 	}
 	color = mix(color,vec3(1.,mono?1.:.87,mono?1.:.82),hit);
 	color += shine*vec3(1.,mono?1.:.71,mono?1.:.24);
-	color *= mix(vec3(.88,.90,1.),vec3(1.1,.93,.83),glow);
-	color += vec3(.14,.075,.012)*glow + vec3(.004,.011,.033);
+	float source=glow*(.96+.04*sin(clock*6.7))*smoothstep(.0,.46,1.-UV.y);
+	float wax= smoothstep(.2,.0+1.,1.-UV.y)*max(0.,1.-3.6*abs(st.x-.75))*step(.1,frame_ratio);
+	float edge=1.-smoothstep(.0,.68,texture(drawings,uv+vec2(-.012,-.009)*cell.zw).a);
+	color *= mix(vec3(.77,.82,1.02),vec3(1.05,.94,.83),source);
+	color *= mix(.59,1.,smoothstep(.0,.21,1.-UV.y));
+	color += vec3(.18,.083,.025)*(source*(.55+UV.x*.86)+wax*(.42+.06*sin(clock*4.)));
+	color += edge*vec3(.24,.34,.51)*(.26+indoor*.22);
 	if(pixel){
 		color = floor(color*13.+.5)/13.;
 		ink.a=step(.40,ink.a);

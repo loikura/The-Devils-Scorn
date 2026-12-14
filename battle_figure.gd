@@ -1,10 +1,11 @@
 extends Node3D
-## Combat has its own ensemble. Slots share the live stage, camera and floor with
-## the road actors; the full-length ink portraits never replace the walk cycles.
+## One shared floor for original pixel actors and the chapter's larger cast.
 const Cast := preload("res://ink_actor.gd")
 const Gallery := preload("res://gallery.gd")
+const Players := preload("res://future/pixel_cast.gd")
 const Surface := preload("res://battle_figure.gdshader")
 const Eclipse := preload("res://battle_corona.gdshader")
+const LongShadow := preload("res://battle_shadow.gdshader")
 const Pool := preload("res://ink_ground.gdshader")
 const RETINUE := ["crane","moonlet","shade","bit","pebble","pillow"]
 # Keep the feet on the baseline. The source atlas has unprinted gutters.
@@ -18,9 +19,15 @@ static var card: QuadMesh
 static var shade: PlaneMesh
 var key := ""
 var ink: ShaderMaterial
+var penumbra: ShaderMaterial
+var facing_index:=-1
+var step_index:=-1
+var walk_cycle:=0.
+var hero:=false
 
 static func aspect(id: String) -> float:
 	var ref := Cast.resolve(id)
+	if Players.TONES.has(ref): return .65
 	var cell := RETINUE.find(ref)
 	if cell>=0: return CELLS[cell].size.aspect()
 	return Gallery.actor(ref).get_size().aspect()
@@ -38,15 +45,51 @@ static func place(stage, slot: String, id: String, foot: Vector2, height: float,
 		pawn.set_meta("key",id)
 		pawn.set_meta("full_length",true)
 		pawn.prepare(Cast.resolve(id),facing,stage.mono,slot.begins_with("mirror_"),slot=="archer",chief)
+		if stage.in_nave():
+			pawn.ink.set_shader_parameter("chapel",true)
+			pawn.ink.set_shader_parameter("hearth",stage.model.hall.medium.tiles.get_shader_parameter("hearth"))
 		stage.model.add_child(pawn)
+		pawn.set_process(false)
 		stage.cast[slot]=pawn
 	stage.puppet(slot,id,foot,maxf(.1,height),0.)
+	if pawn.hero:
+		pawn.pose(2 if facing>0. else (3 if facing<0. else 0),1 if strike>.30 else (3 if hurt>.29 else 0))
 	var m:ShaderMaterial=pawn.ink
 	m.set_shader_parameter("bank",bank)
+	if pawn.penumbra: pawn.penumbra.set_shader_parameter("bank",bank)
 	m.set_shader_parameter("hovered",hovered)
 	m.set_shader_parameter("hurt",hurt)
 	m.set_shader_parameter("strike",strike)
 	return pawn
+
+static func field_actor(id:String,mono:bool):
+	var pawn:=new()
+	pawn.name="Walker_"+id
+	pawn.set_meta("key",id)
+	pawn.prepare(Cast.resolve(id),-1.,mono,false,false,false)
+	pawn.set_process(pawn.hero)
+	return pawn
+
+func pose(direction:int,step:int)->void:
+	if direction==facing_index and step_index==step:return
+	facing_index=direction
+	step_index=step
+	var page:=Players.frame(key,direction,step)
+	ink.set_shader_parameter("drawing",page)
+	if penumbra:penumbra.set_shader_parameter("drawing",page)
+	set_meta("cel",step)
+
+func _process(delta:float)->void:
+	if not hero or not visible or has_meta("full_length"):return
+	var camera:=get_viewport().get_camera_3d()
+	if not camera:return
+	var toward:=global_basis.z.normalized()
+	var x:=toward.dot(camera.global_basis.x)
+	var z:=toward.dot(camera.global_basis.z)
+	var direction:=2 if x>.45 else (3 if x<-.45 else (1 if z<0. else 0))
+	if get_meta("walking",false):walk_cycle=fmod(walk_cycle+delta*8.92,4.)
+	else:walk_cycle=0.
+	pose(direction,int(walk_cycle))
 
 func prepare(ref:String, facing:float, mono:bool, mirrored:bool, second:bool,chief:bool) -> void:
 	key=ref
@@ -57,7 +100,8 @@ func prepare(ref:String, facing:float, mono:bool, mirrored:bool, second:bool,chi
 		shade.size=Vector2(1.42,.78)
 	var cell:=RETINUE.find(ref)
 	var companion:=cell>=0
-	var page:=Gallery.texture("entourage") if companion else Gallery.actor(ref)
+	hero=Players.TONES.has(ref)
+	var page:=Players.frame(ref,2,0) if hero else (Gallery.texture("entourage") if companion else Gallery.actor(ref))
 	var crop:Rect2=CELLS[cell] if companion else Rect2(Vector2.ZERO,page.get_size())
 	var texel:=Vector2.ONE/page.get_size()
 	var rect:=Rect2(crop.position*texel,crop.size*texel)
@@ -67,7 +111,11 @@ func prepare(ref:String, facing:float, mono:bool, mirrored:bool, second:bool,chi
 	ink.set_shader_parameter("rect",Vector4(rect.position.x,rect.position.y,rect.size.x,rect.size.y))
 	ink.set_shader_parameter("aspect",crop.size.aspect())
 	ink.set_shader_parameter("texel",texel)
-	ink.set_shader_parameter("flip",facing<0. and not companion)
+	ink.set_shader_parameter("flip",facing<0. and not companion and not hero)
+	ink.set_shader_parameter("native_pixels",hero)
+	var metric:=Players.height(ref) if hero else 1.
+	ink.set_shader_parameter("metric",metric)
+	ink.set_shader_parameter("rows",128. if chief or ref=="watchman" else (56. if companion else 96.))
 	ink.set_shader_parameter("mono",mono)
 	ink.set_shader_parameter("chief",chief)
 	ink.set_shader_parameter("lampbearer",second and companion)
@@ -76,6 +124,23 @@ func prepare(ref:String, facing:float, mono:bool, mirrored:bool, second:bool,chi
 	ink.set_shader_parameter("clock_offset",float(posmod(ref.hash(),531))*.019+(2. if second else 0.))
 	var rim:=Color(COLORS.get(ref,"efb476" if second else ("beb7d3" if facing<0. else "ffdcac")))
 	ink.set_shader_parameter("rim",rim)
+	if not companion and ref!="hello":
+		var trace:=MeshInstance3D.new()
+		trace.name="LongShadow"
+		trace.mesh=card
+		trace.custom_aabb=AABB(Vector3(-1.6,-.05,-1.45),Vector3(3.5,.1,1.5))
+		trace.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		penumbra=ShaderMaterial.new()
+		penumbra.shader=LongShadow
+		penumbra.render_priority=-5
+		penumbra.set_shader_parameter("drawing",page)
+		penumbra.set_shader_parameter("aspect",crop.size.aspect())
+		penumbra.set_shader_parameter("rect",Vector4(rect.position.x,rect.position.y,rect.size.x,rect.size.y))
+		penumbra.set_shader_parameter("flip",facing<0. and not hero)
+		penumbra.set_shader_parameter("metric",metric)
+		penumbra.set_shader_parameter("mono",mono)
+		trace.material_override=penumbra
+		add_child(trace)
 	if chief:
 		var corona:=MeshInstance3D.new()
 		corona.mesh=card
@@ -99,7 +164,8 @@ func prepare(ref:String, facing:float, mono:bool, mirrored:bool, second:bool,chi
 	pool.mesh=shade
 	pool.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	pool.position.y=.016
-	pool.scale.x=clampf(crop.size.aspect()*1.53,.56,1.15)
+	pool.scale.x=.6 if hero else clampf(crop.size.aspect()*1.17,.52,1.04)
+	pool.scale.z=.48
 	var shadow:=ShaderMaterial.new()
 	shadow.shader=Pool
 	shadow.render_priority=-2
