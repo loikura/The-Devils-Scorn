@@ -70,7 +70,9 @@ func run()->void:
 		for i in 2:
 			var glimpse=spread.glimpses[i]
 			check(glimpse.place==chapters[pair+i] and glimpse.stage.has_node("Layout"),"real layout "+chapters[pair+i])
-			check(glimpse.material.shader==preload("res://future/field.gdshader"),"shared lighting")
+			if chapters[pair+i]=="预葬墓园":
+				check(glimpse.material.shader==preload("res://future/necropolis_light.gdshader") and not glimpse.material.get_shader_parameter("reveal"),"cemetery preview without cutout")
+			else:check(glimpse.material.shader==preload("res://future/field.gdshader"),"shared lighting")
 			check(glimpse.size.x<=376 and glimpse.size.y<=316,"pixel budget")
 		if visual:
 			for i in 2:

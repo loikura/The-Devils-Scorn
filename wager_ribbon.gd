@@ -52,9 +52,9 @@ func show_item(name_: String, took: bool) -> void:
 	item_was_taken = took
 	begin(.87)
 
-func show_result(public_pair: Array, verdict: String, forced: bool) -> void:
+func show_result(public_pair: Array, verdict: String, forced: bool, joke := false) -> void:
 	item = ""
-	receipt = {"pair":public_pair.duplicate(),"verdict":verdict,"forced":forced}
+	receipt = {"pair":public_pair.duplicate(),"verdict":verdict,"forced":forced,"joke":joke}
 	begin(1.12 if public_pair.is_empty() else 1.95)
 
 func _input(event: InputEvent) -> void:
@@ -89,7 +89,7 @@ func _draw() -> void:
 	var pair: Array = receipt.pair
 	var text_: String
 	match receipt.verdict:
-		"win": text_ = prefs.t("你赢一分","You score")
+		"win": text_ = prefs.t("笑话牌 · 全胜","Joke wins all") if receipt.joke else prefs.t("你赢一分","You score")
 		"loss": text_ = prefs.t("对方得分","They score")
 		"tie": text_ = prefs.t("同牌加赛","Tie · Redeal")
 		_: text_ = prefs.t("本轮跳过","Passed")

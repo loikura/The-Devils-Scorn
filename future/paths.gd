@@ -1,14 +1,18 @@
 extends RefCounted
 ## Keyboard motion, click routing and face-to-face checks all use the same
 ## world-space rectangles. Leave space for the feet on either side of a post.
-const AREA=Rect2i(-48,-40,97,81)
+var AREA:Rect2i
+var bounds:Vector2
 const CELL=.25
 var field:=AStarGrid2D.new()
 var solids:Array[Rect2]=[]
 var seen:Dictionary={}
 var seed_cell:Vector2i
 
-func _init(blocks:Array)->void:
+func _init(blocks:Array,extent:=Vector2(12,10),entry:=Vector2(0,8))->void:
+	bounds=extent
+	var cap:=Vector2i((extent/CELL).floor())
+	AREA=Rect2i(-cap,cap*2+Vector2i.ONE)
 	field.region=AREA
 	field.cell_size=Vector2.ONE*CELL
 	field.diagonal_mode=AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
@@ -23,10 +27,10 @@ func _init(blocks:Array)->void:
 			for z in range(ceili(box.position.y/CELL),floori(box.end.y/CELL)+1):
 				if AREA.has_point(Vector2i(x,z)):field.set_point_solid(Vector2i(x,z))
 	var best:=INF
-	for x in range(-48,49):
-		for z in range(-40,41):
+	for x in range(-cap.x,cap.x+1):
+		for z in range(-cap.y,cap.y+1):
 			var c:=Vector2i(x,z)
-			var d:=Vector2(c).distance_squared_to(Vector2(0,32))
+			var d:=Vector2(c).distance_squared_to(entry/CELL)
 			if d<best and not field.is_point_solid(c):
 				best=d
 				seed_cell=c
@@ -43,7 +47,7 @@ func _init(blocks:Array)->void:
 				queue.append(n)
 
 func free_at(p:Vector2)->bool:
-	if absf(p.x)>12. or absf(p.y)>10.:return false
+	if absf(p.x)>bounds.x or absf(p.y)>bounds.y:return false
 	for r in solids:
 		if r.has_point(p):return false
 	return true
@@ -67,8 +71,13 @@ func clear(a:Vector2,b:Vector2)->bool:
 
 func nearest(p:Vector2,occupied:Array=[],visible:=false)->Vector2:
 	var key:=Vector2i((p/CELL).round())
-	if seen.has(key) and occupied.is_empty() and (not visible or clear(p,Vector2(key)*CELL)):
-		return Vector2(key)*CELL
+	if seen.has(key) and (not visible or clear(p,Vector2(key)*CELL)):
+		var empty:=true
+		for other:Vector2 in occupied:
+			if other.distance_squared_to(Vector2(key)*CELL)<3.24:
+				empty=false
+				break
+		if empty:return Vector2(key)*CELL
 	var dist:=INF
 	var dest:=Vector2(seed_cell)*CELL
 	for cell:Vector2i in seen:

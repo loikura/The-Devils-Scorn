@@ -93,6 +93,7 @@ static func paint(board) -> void:
 
 static func commanding(b) -> bool:
 	# "boss" is also the slot used by an ordinary passenger or sentry.
+	if b.burial_actor:return b.creature=="digger"
 	return not b.mirror and not b.cart_fight and not b.gate_fight and b.creature not in ["imp","toll"]
 
 static func formation_layout(b, rows:Array, size:Vector2) -> Dictionary:
@@ -181,6 +182,7 @@ static func actor_key(b, id: String) -> String:
 	if id in ["guard","archer"] and b.Finale.ENTOURAGE.has(b.finale): return b.Finale.ENTOURAGE[b.finale][0]
 	if id == "boss":
 		if not b.finale.is_empty(): return b.finale
+		if b.burial_actor:return "yard_"+b.creature
 		if b.cart_fight: return "smuggler"
 		if b.gate_fight: return "guard"
 		if b.creature=="bell_warden" and b.flight and b.flight.chapter_guardian!="":
@@ -307,6 +309,16 @@ static func target_hint(board,b,prefs,sweep: bool,friendly_fire: bool) -> String
 	return prefs.t("%s  →  %s   ·   %d 点","%s  →  %s   ·   %d AP")%[move,victim,cost]
 
 static func hazard(b, prefs) -> String:
+	if b.burial_actor:
+		match b.creature:
+			"digger":
+				if b.round_no%2==1:return "掘墓者将举铲蓄力"
+				if b.units.boss.has("disarmed"):return "铲子脱手　重击中断"
+				return "末位将遭重击　防御可抵挡"
+			"baby":return "哭声波及全队　防御可减伤"
+			"shade":return "影子会模仿首位的防御"
+			"ghoul":return "袭击后回复 2 点生命"
+			"crow":return "送葬鸦盯着队尾"
 	if b.trial:
 		if b.decree().is_empty(): return prefs.t("首轮禁令已撤销","Opening decree repealed")
 		return prefs.t("禁止%s  ·  违令记证","Forbidden · %s")%prefs.word(b.decree())

@@ -1,6 +1,6 @@
 extends RefCounted
 ## Shared, unfiltered miniatures. Source portraits stay untouched. The
-## twenty-two wager emblems are drawn on a 28-pixel grid, including the gifts.
+## wager emblems are drawn on a 28-pixel grid, including the gifts.
 const Players=preload("res://future/pixel_cast.gd")
 const I=preload("res://core/table_items.gd")
 const ROOT:="res://assets/night/"
@@ -234,6 +234,50 @@ func glyph(id:String)->void:
 			else:
 				box("w",13,7,3,14)
 				box("w",9,11,11,2)
+		I.JOKE:
+			# A torn court mask with a curled fool's cap.
+			for n in 13:
+				var w := 9 - maxi(0,n-6)
+				box("g",14-w,11+n,2*w+1)
+				box("w",14-w,11+n,2*w)
+			for x in [6,14,22]:
+				var k := 3 if x==14 else 6
+				line("m",x,k,clampi(x,8,20),10,4)
+				disk("y",x,k,2)
+				box("w",x-1,k-1)
+			box("r",5,10,19,2)
+			for x in [8,16]:box("n",x,14,4,2)
+			box("r",10,18,9)
+			box("r",12,19,5,2)
+			box("r",8,17,2)
+			box("r",19,17,2)
+		I.DREAM:
+			# A crescent cradling an eyelid.
+			disk("g",14,14,11)
+			disk("n",14,14,10)
+			disk("c",14,14,9)
+			disk("a",16,12,8)
+			eye(15,14)
+			box("y",18,2,1,7)
+			box("w",16,5,5,1)
+			box("w",7,10)
+			box("w",20,19)
+		I.WEEPING:
+			box("b",5,3,18,22)
+			box("g",5,3,17,21)
+			box("w",6,4,15,19)
+			for x in [7,10]:box("o",x,6,1,4)
+			box("o",8,5,2)
+			box("o",8,8,2)
+			disk("n",14,10,3)
+			for x in [11,17]:disk("n",x,14,3)
+			box("n",13,13,3,6)
+			box("n",12,19,5)
+			box("p",13,9,2)
+			line("t",19,16,19,21,2)
+			disk("t",20,22,3)
+			disk("c",19,21,2)
+			box("s",18,20,2)
 		I.OBIT:
 			box("g",6,3,16,21)
 			box("n",7,4,14,19)

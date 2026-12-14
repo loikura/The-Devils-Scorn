@@ -1,6 +1,8 @@
 extends RefCounted
 ## One seeded run. The UI submits only actions returned by options().
-enum Stage { GATE, ALTAR, BOSS, SELECT_FIGHTER, SUCCESSION, END, TABLE, BATTLE, WAYPOINT, ROAD, CART, ORIGIN, SPOILS, PURCHASE, SHOP, VERDICT, LETTER, CREATURE, FORK, CHAPTER_CHOICE, CABINET, CHAPEL }
+enum Stage { GATE, ALTAR, BOSS, SELECT_FIGHTER, SUCCESSION, END, TABLE, BATTLE, WAYPOINT, ROAD, CART, ORIGIN, SPOILS, PURCHASE, SHOP, VERDICT, LETTER, CREATURE, FORK, CHAPTER_CHOICE, CABINET, CHAPEL, YARD }
+const Burial=preload("res://core/burial.gd")
+var yard:Burial
 const Chapel := preload("res://core/fourth_knock.gd")
 var chapel: Chapel
 const Curses = preload("res://core/curses.gd")
@@ -60,7 +62,7 @@ const Chapters = preload("res://core/chapters.gd")
 var chapters: Chapters
 var undo_point := {}
 const REPLAY_VERSION := 13
-const STORY_VERSION := 18
+const STORY_VERSION := 19
 # Interim tuning for the existing death/loot prototype until a damage rule is chosen.
 const ITEM_BREAK_PERCENT := 30
 
@@ -142,6 +144,7 @@ func final_gate() -> Dictionary:
 	return scene
 
 func kill_targets() -> Array:
+	if yard:return yard.goals(self)
 	if chapters and road:
 		var targets := ["cart","gate","imp","toll"] + road.shops
 		if road.finale == "": targets.append("bell_warden")
@@ -167,6 +170,7 @@ func forced_fight() -> String:
 	return str({Stage.CART:"cart_fight",Stage.GATE:"gate_battle",Stage.SHOP:"shop_fight",Stage.BOSS:"battle"}.get(stage,""))
 
 func verdict_options() -> Dictionary:
+	if yard and yard.attack_id!="":return yard.verdict()
 	if verdict_target == Chapel.NPC:
 		return {"execute":"处决守夜人","mercy":"放他走"}
 	if verdict_target == "imp":
@@ -179,9 +183,13 @@ func verdict_options() -> Dictionary:
 	return {"execute":"主动杀死对方，取走余货","mercy":"留他一命，离开"}
 
 func resolve_verdict(action: String) -> void:
+	if yard and yard.attack_id!="":
+		yard.resolve(self,action)
+		return
 	var place := verdict_target
 	if road.creatures: road.creatures.resolve(place,false)
 	if place == Chapel.NPC:
+		if yard:receive(leader,["守夜人的钥匙"])
 		chapel.settle_verdict(self,action)
 		return
 	if action == "execute":
@@ -238,7 +246,11 @@ func resolve_verdict(action: String) -> void:
 		else:
 			finish("一路全杀，击败并处决镜像队伍。" if mirror_verdict and action == "execute" else ("你饶过了镜中人，通关。" if mirror_verdict else "战胜守门首领，通关。"))
 		return
-	if action == "execute":
+	if yard and market.stocks.has(place) and (action=="mercy" or market.stocks[place].is_empty()):
+		var gift:String=market.stocks[place].pop_front() if not market.stocks[place].is_empty() else "干粮"
+		receive(leader,[gift])
+		events.append("带走了"+gift+"。")
+	elif action == "execute":
 		var stock: Array = market.stocks[place] if market.stocks.has(place) else extra_stock[place]
 		receive(leader,stock)
 		stock.clear()
@@ -265,6 +277,11 @@ func clear_passage(place: String) -> void:
 	stage = Stage.ROAD
 
 func can_choose(action: String) -> bool:
+	if yard and stage==Stage.YARD:return yard.choices(self).has(action)
+	if yard and stage==Stage.ROAD:
+		if action.begins_with("yard:"):return yard.visible_sites().has(action.trim_prefix("yard:")) or (action=="yard:baby" and yard.dreaming and not yard.inside)
+		if action.begins_with("visit:") and action.trim_prefix("visit:") not in chapter_stops():return false
+		if yard.inside and action=="enter_chapel":return false
 	if rules_version >= 18 and chapters and history.is_empty(): return action == "pick_origin"
 	if stage == Stage.CHAPTER_CHOICE: return chapter_choices().has(action)
 	if forced_fight() != "": return action == forced_fight()
@@ -327,6 +344,14 @@ func forbids(action: String) -> bool:
 	return who == "judge" and (action.begins_with("wager_") or action == "steal_hook")
 
 func options() -> Dictionary:
+	if yard and stage==Stage.YARD:return yard.choices(self)
+	if yard and stage==Stage.ROAD:
+		var ops:=road.choices(self)
+		for id in ops.keys():
+			if id.begins_with("visit:") and not can_choose(id):ops.erase(id)
+		for id in yard.visible_sites():ops["yard:"+str(id)]=yard.names[id]
+		if not yard.inside:ops.enter_chapel="守夜礼拜堂"
+		return ops
 	if rules_version >= 18 and chapters and history.is_empty(): return {"pick_origin":"选择职业"}
 	if stage == Stage.CHAPTER_CHOICE: return chapter_choices()
 	if forced_fight() != "":
@@ -422,6 +447,8 @@ func choose(action: String) -> bool:
 			var area = road.fork_map if stage == Stage.FORK else road
 			checkpoint = {"count":history.size(),"owners":carriers,"x":road.x,"fork":road.fork_map.x,"in_fork":stage == Stage.FORK,"depth":area.depth,"heading":area.heading,"label":str(options().get(action,action))}
 	var previous := stage
+	var old_yard:=yard
+	var bag_before:=yard.bag_snapshot(self) if yard and not yard.unlocked else {}
 	var accepted := _choose(action)
 	if accepted and chapters: undo_point = checkpoint
 	if accepted and road:
@@ -452,6 +479,8 @@ func choose(action: String) -> bool:
 			var fork_stop: String = road.fork_map.nearby()
 			if fork_stop != "": road.fork_map.spent[fork_stop] = true
 			stage = Stage.FORK
+	if accepted and yard!=null and yard==old_yard:
+		yard.check_gain(self,bag_before,action,previous)
 	return accepted
 
 ## The pixel map owns world coordinates. Story gates, one-shot sites and
@@ -460,7 +489,9 @@ func chapter_stops() -> Array:
 	if road == null or stage not in [Stage.ROAD,Stage.FORK]: return []
 	var area = road.fork_map if stage == Stage.FORK else road
 	var stops := []
+	if yard and stage==Stage.ROAD and yard.inside:return stops
 	for stop in area.STOPS:
+		if yard and stage==Stage.ROAD and stop not in ["cart","cabinet","watch","ash","pawn","dealer","grave","cache"]:continue
 		if area.accessible(stop): stops.append(stop)
 	return stops
 
@@ -514,6 +545,12 @@ func begin_chapter(region: String) -> void:
 	road.fork_map.NAMES.fork_out = "章节岔路"
 	extra_stock.gate = road.creatures.lots.gate
 	road.stock.append("干粮")
+	yard=Burial.new(layout_seed) if rules_version>=19 and region==Burial.REGION else null
+	if yard:
+		road.progress=2
+		road.creatures.toll_clear=true
+		road.creatures.bell_clear=true
+		road.creatures.chapter_guardian=""
 	road.speaker = leader
 	stage = Stage.ROAD
 	blood_lock = false
@@ -528,6 +565,13 @@ func undo_as(owner: String):
 	return result.run
 
 func _choose(action: String) -> bool:
+	if yard and (stage==Stage.YARD or (stage==Stage.ROAD and action.begins_with("yard:"))):
+		if not can_choose(action):return false
+		history.append(action)
+		if stage==Stage.ROAD:yard.enter(self,action.trim_prefix("yard:"))
+		else:yard.act(self,action)
+		return true
+	if yard and stage==Stage.ROAD and action.begins_with("visit:") and action.trim_prefix("visit:") not in chapter_stops():return false
 	if stage == Stage.CHAPTER_CHOICE:
 		if not can_choose(action): return false
 		history.append(action)
@@ -720,7 +764,7 @@ func _choose(action: String) -> bool:
 			if not road.assaulted.has(battle.contact):
 				road.assaulted[battle.contact] = true
 				road.patience[battle.contact] = 0
-				var target_name: String = road.stop_name(battle.contact) if rules_version >= 18 else Road.NAMES[battle.contact]
+				var target_name: String = yard.names[battle.contact] if battle.burial_actor else (road.stop_name(battle.contact) if rules_version >= 18 else Road.NAMES[battle.contact])
 				events.append("%s挨了打，耐心归零。换人或回来也不会再开桌。" % target_name)
 		history.append(action)
 		if battle.phase == Battle.Phase.DONE:
@@ -943,7 +987,7 @@ func prize_options() -> Dictionary:
 	var out := {}
 	if spared:
 		out["finish_foe"] = "杀死走私犯，取走全部余货"
-		out["spare_foe"] = "放他离开" if road.assaulted.has("cart") else "放他一条生路，索取一项回报"
+		out["spare_foe"] = "放过他，取走一件" if yard and road.assaulted.has("cart") else "放他离开" if road.assaulted.has("cart") else "放他一条生路，索取一项回报"
 		return out
 	for item in road.stock: out["prize:" + item] = "选取一件：" + item
 	if Road.TIP not in members[prize_actor].items: out["prize_tip"] = "索取岗哨交班暗号"
@@ -956,11 +1000,15 @@ func take_prize(action: String) -> void:
 	if action == "spare_foe":
 		spared = false
 		if road.assaulted.has("cart"):
+			if yard:
+				var gift:String=road.stock.pop_front() if not road.stock.is_empty() else "干粮"
+				receive(prize_actor,[gift])
 			road.closed = "走私犯带着余货离去"
 			events.append("你让开了路。走私犯收起货物，没有回头。")
 			stage = Stage.ROAD
 		return
 	if action == "finish_foe":
+		if yard and road.stock.is_empty():receive(prize_actor,["干粮"])
 		record_kill("cart")
 		road.collect(self,prize_actor)
 	elif action == "prize_tip": receive(prize_actor,[Road.TIP])
@@ -1024,6 +1072,7 @@ func start_table(target: String, difficulty: int, actor: String, source := -1) -
 	var rival := {"luck": 50, "fraud": difficulty * 20, "hidden_tray": difficulty == 3}
 	table = Table.new(rng, difficulty, members[actor], rival, false, rules_version >= 15)
 	table.indexed_duplicates = rules_version >= 16
+	table.double_draft = rules_version >= 19
 	stage = Stage.TABLE
 
 func wager_is_fatal() -> bool:
@@ -1043,6 +1092,8 @@ func settle_wager() -> void:
 			members[wager_actor].burdens.erase("致命赌约")
 		events.append("恶魔交出礼物，烧掉了你的赌约。")
 		stage = Stage.BOSS
+	elif wager_target=="grave_prize" and yard:
+		yard.settle_bet(self)
 	elif wager_target == Chapel.WAGER:
 		chapel.settle_wager(self)
 		stage = Stage.CHAPEL
@@ -1162,7 +1213,11 @@ func settle_battle() -> void:
 		leader_fell = leader_fell or id == leader
 	battle = null
 	if outcome == "escape" and road and road.creatures:
-		clear_passage(contact)
+		if yard and yard.attack_id!="":
+			yard.attack_id=""
+			yard.caught=false
+			stage=Stage.ROAD
+		else:clear_passage(contact)
 		if contact == Chapel.NPC: chapel.retreat(self)
 		if leader_fell:
 			resume_stage = stage
@@ -1177,7 +1232,7 @@ func settle_battle() -> void:
 			pride_reward(id)
 	if outcome == "defeat":
 		salvage.clear()
-		finish("钟声落尽，全队在守夜礼拜堂阵亡。" if contact == Chapel.NPC else ("全队在路上阵亡。" if at_cart or at_gate else "全队在首领战中阵亡。"))
+		finish("墓门缓缓合上，全队葬在了这里。" if yard and yard.attack_id!="" else "钟声落尽，全队在守夜礼拜堂阵亡。" if contact == Chapel.NPC else ("全队在路上阵亡。" if at_cart or at_gate else "全队在首领战中阵亡。"))
 		return
 	if modern_run() and outcome == "victory" and not at_cart:
 		verdict_target = encounter if encounter != "" else "court" if at_court else (shop if shop != "" else ("gate" if at_gate else "boss"))

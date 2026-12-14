@@ -3,7 +3,7 @@ extends RefCounted
 const BLOCKERS := ["gate","toll","bell_warden","boss"]
 const BONUS_PER_THOUSAND := {"imp":1,"gate":20,"toll":70}
 const PREMIUM := ["愚者的盾牌","送葬钩","错印勘误章"]
-const ENEMIES := {"watchman":["守夜人","bell",30],"imp":["无心小鬼","stone",12],"toll":["截票差役","hammer",32],"bell_warden":["驿道收钟人","bell",44]}
+const ENEMIES := {"hound":["守墓犬","sword",13],"shade":["无主的影子","stone",14],"ghoul":["食尸鬼","hammer",17],"crow":["送葬鸦","bow",8],"widow":["缝嘴的老妇人","stone",12],"bride":["昨日的新娘","bell",16],"lost":["找不到墓碑的死人","stone",13],"digger":["掘墓者","hammer",36],"baby":["死寂宝宝","bell",19],"watchman":["守夜人","bell",30],"imp":["无心小鬼","stone",12],"toll":["截票差役","hammer",32],"bell_warden":["驿道收钟人","bell",44]}
 var lots := {"imp":["纸","笔","干粮"],"gate":["干粮","备用止血包"],"toll":["铁扣腕带","备用止血包"]}
 var imp_dead := false
 var shared_bread := false
@@ -22,7 +22,7 @@ func may_flee(place: String) -> bool:
 
 func fear_cost(person: Dictionary, place: String) -> int:
 	if person.get("origin","") == "patient" or "怠惰" in person.get("curses",[]): return 0
-	var base := 15 if place in ["court","bell_warden","pawn","dealer"] else 5
+	var base := 15 if place in ["court","bell_warden","pawn","dealer","digger"] else 5
 	return mini(100-person.fear,base + 8*mini(streak,2))
 
 func attempt(person: Dictionary, place: String) -> int:

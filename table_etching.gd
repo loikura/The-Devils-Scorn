@@ -28,6 +28,7 @@ const BRIEF := {
 	Items.SHOE:"Two black cards? The rival loses three ranks, down to 2.",
 	Items.SCOPE:"Spy on the next pick. The gloves can fool you.",
 	Items.TICKET:"Discard a card and draw a replacement.",
+	Items.WEEPING:"Turn one of your cards into the ace of clubs.",
 	Items.HOOK:"Swap one card for a random rival card.",
 	Items.PURSE:"Steal a random stored item before the next draft.",
 	Items.GLOVE:"Disguise your next four choices, even to a spyglass.",
@@ -251,7 +252,7 @@ func playing_card(rect: Rect2, face: int, enabled: bool, chosen: bool) -> void:
 
 func item_plate(rect: Rect2, item: String, title: String, hot: bool, stamped: bool) -> void:
 	var c := rect.get_center()
-	var hue := Color("#4d3935")
+	var hue := PALETTE.common if item == Items.WEEPING else Color("#4d3935")
 	for family in Items.LIVE_POOLS:
 		if item in Items.LIVE_POOLS[family]:
 			hue = PALETTE[family]

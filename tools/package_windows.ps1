@@ -18,6 +18,7 @@ if (!(Test-Path -LiteralPath $readme -PathType Leaf)) { throw 'Missing VESPER.md
 $reviewName = (-join [char[]](0x573A,0x666F,0x9A8C,0x6536)) + '.cmd'
 $knockName = (-join [char[]](20808,29609,31532,22235,22768)) + '.cmd'
 $launchers = @(
+    @{ Name=((-join [char[]](22675,22253,35797,29609))+'.cmd'); Profile='VigilProfile'; Suffix=' -- --grave' },
     @{ Name=((-join [char[]](20813,25112,24033,28216))+'.cmd'); Profile='SurveyProfile'; Suffix=' -- --survey' },
     @{ Name='Play.cmd'; Profile='Profile'; Suffix='' },
     @{ Name=$knockName; Profile='KnockProfile'; Suffix=' -- --knock' },

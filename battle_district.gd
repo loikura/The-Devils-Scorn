@@ -7,6 +7,8 @@ const Mason=preload("res://paper_kiln.gd")
 const Weather=preload("res://night_weather.gd")
 # Atmosphere key, reflected light, framing ratio.
 const FRAMES:={
+	"墓园前庭":["预葬墓园","9cb2d4",1.],
+	"闹鬼公寓":["预葬墓园","d69e84",1.],
 	"借火驿道":["借火驿道","c89b8b",.575],
 	"无针钟楼":["预葬墓园","9cb2d4",.398],
 	"昨日法庭":["昨日法庭","c998a2",.58],
@@ -26,6 +28,8 @@ static var last:=""
 static var meshes:=[]
 
 static func build(id:String,kind:String)->Node3D:
+	if id in ["墓园前庭","闹鬼公寓"]:
+		return preload("res://battle_grave.gd").new(id=="闹鬼公寓",kind)
 	var info:Array=FRAMES[id]
 	var host:=Node3D.new()
 	host.name="DistrictTheatre"

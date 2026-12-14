@@ -1,11 +1,13 @@
 extends RefCounted
 ## Short one-shots. Separate RNG so tapping and opening panels never reroll a turn.
 const HZ := 22050
-const DURATIONS := {"paper":.16,"seal":.12,"coin":.29,"guard":.24,"strike":.20,"bell":.56}
+const DURATIONS := {"paper":.16,"seal":.12,"coin":.29,"guard":.24,"strike":.20,"bell":.56,"lament":1.03,"rust":.56}
 static var library := {}
 
 static func cue(action: String) -> String:
 	var root := action.get_slice(":",0)
+	if root=="unearth":return "rust"
+	if action in ["yard:flat","yard:door","yard:gate_out","yard:bride"]:return "bell"
 	if root in ["buy","sell","claim","redeem","pledge","badge","die"]: return "coin"
 	if root in ["visit","chapter","origin","final_answer","begin"]: return "bell"
 	if root in ["defend","end_turn"]: return "guard"
@@ -37,6 +39,12 @@ static func sound(key: String) -> AudioStreamWAV:
 		soft += .16*(raw-soft)
 		var v := 0.
 		match key:
+			"lament":
+				var voice:=259.*t+38.*sin(3.1*t)+.31*sin(28.*t)
+				v=sin(u*PI)*(.32*sin(TAU*voice)+.16*sin(TAU*voice*1.998)+.12*soft)
+			"rust":
+				v=.18*tone(82,5.,t)+soft*.58*sin(u*PI)
+				if t>.34:v+=.47*tone(230.,18.,t-.34)+.24*tone(825.,19.,t-.34)
 			"paper":
 				var pressure := sin(PI*u)*(1.+.25*sin(164.*t)+.18*sin(319.*t))
 				v = pressure*(.16*high+soft*.54)+.28*tone(226,64,t)

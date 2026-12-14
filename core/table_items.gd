@@ -12,6 +12,9 @@ const STAMP := "黑桃印章"
 const FILE := "缺齿锉刀"
 const COIN := "垫底铜板"
 const COFFIN := "小纸棺"
+const WEEPING := "哭泣的梅花A"
+const JOKE := "荒谬笑话"
+const DREAM := "尤利乌斯的梦境"
 const CLAIM := "殡仪馆认领牌"
 const COAT := "错号衣帽牌"
 const CROWN := "替身的纸王冠"
@@ -36,10 +39,13 @@ const TABLE_GIFTS := [GLASS, LEFT_HAND, FUTURE]
 static func owns(items: Array, gift: String) -> bool:
 	return gift in items or (gift == GLASS and "沙漏" in items)
 const SHORT := {
+	JOKE:"标记一张手牌，花色点数不变。用它赢一轮，直接赢下整场。",
+	DREAM:"双方扣牌后，盲选对手的一张余牌替换其出牌。整场每轮一次。",
 	STAMP:"亮牌时把自己的方片印成黑桃。",
 	FILE:"亮牌时，对手的 J、Q、K 降 1 点。",
 	COIN:"亮牌时，自己的 2～6 加 2 点。",
 	COFFIN:"你跳过成功，把自己的牌公开收回。对方先认领则归他。",
+	WEEPING:"持有时加入通用池。选牌时，把自己一张手牌变成梅花 A。",
 	CLAIM:"对手跳过成功，他打出的牌归你。",
 	COAT:"下次选物前使用，交换双方刚选中的道具。",
 	CROWN:"亮牌时，把自己打出的 J 戴成黑桃 A。",
@@ -56,6 +62,7 @@ const SHORT := {
 	DANCE: "指定红或黑。对手手里有这个颜色，就必须出这个颜色。"
 }
 const HELP := {
+	WEEPING: "上桌者带着这件遗物，才有机会抽到它。选牌时指定自己的任意一张牌，变为梅花 A。",
 	SCOPE: "留到下次选物时使用，查看对手选中的道具。手套可以伪造结果。",
 	GLOVE: "留到下次选物时使用，把自己的候选和选中结果显示为四件不同的假道具。",
 	TICKET: "选牌时弃自己一张牌，再从完整牌池补一张。",
@@ -72,13 +79,16 @@ const POOLS := {
 	"lust": [DANCE,"色欲样品乙","色欲样品丙","色欲样品丁"]
 }
 
-static func offer(dist: Dictionary, rng: RandomNumberGenerator, live := false) -> Array:
+static func offer(dist: Dictionary, rng: RandomNumberGenerator, live := false, weeping := false) -> Array:
 	var used := {}
 	var shown := []
 	for i in 4:
 		var kind := Odds.roll_category(dist, rng)
 		if not used.has(kind):
 			used[kind] = (LIVE_POOLS if live else POOLS)[kind].duplicate()
+			# Only extend this seat's draft. Never change category weights or a shared pool.
+			if live and weeping and kind == "common":
+				used[kind].append(WEEPING)
 		var pool: Array = used[kind]
 		var j := rng.randi_range(0, pool.size() - 1)
 		shown.append(pool[j])

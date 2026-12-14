@@ -332,6 +332,8 @@ func effects(person: Dictionary) -> void:
 	if profile.get_child_count()==0: line(profile,prefs.t("无生效中的状态","No active effects"),ASH)
 
 func item_info(item: String) -> String:
+	if item in game.Burial.Relics.DESCRIPTIONS:return game.Burial.Relics.DESCRIPTIONS[item]
+	if item in game.Burial.DESCRIPTIONS:return game.Burial.DESCRIPTIONS[item]
 	if item in game.Road.Goods.DESCRIPTIONS: return prefs.word(game.Road.Goods.DESCRIPTIONS[item])
 	if item in game.Items.GIFTS: return prefs.t("恶魔的礼物，绑定个人","Devil’s gift, bound")
 	if item in game.Items.SHORT: return prefs.word(game.Items.SHORT[item])
@@ -370,7 +372,8 @@ func show_items(bag: VBoxContainer, person: Dictionary) -> void:
 		for item in wagering:
 			if wagering[item]>0: item_row(list,item,wagering[item],"赌局道具","")
 		line(list,prefs.t("随身物品","Carried items"),GOLD)
-	if items.is_empty(): line(list,prefs.t("空行囊","Empty inventory"),ASH)
+	if game.yard and game.yard.unlocked and owner_id==game.leader:item_row(list,game.Burial.KEY,1,"情报与凭证","")
+	if items.is_empty() and not (game.yard and game.yard.unlocked and owner_id==game.leader): line(list,prefs.t("空行囊","Empty inventory"),ASH)
 	var groups := {}
 	for item in items:
 		var category := item_category(item)
@@ -424,7 +427,7 @@ func item_row(list: VBoxContainer, item: String, amount: int, category: String, 
 		row.add_child(button)
 
 func item_category(item: String) -> String:
-	if item in game.Road.Goods.COMBAT: return "战斗用品"
+	if item in game.Road.Goods.COMBAT or item in game.Burial.Relics.DESCRIPTIONS: return "战斗用品"
 	if item in game.Items.GIFTS or item in game.Items.SHORT: return "赌局道具"
 	if game.Characters.slot(item) != "": return "装备"
 	if item in ["干粮","备用止血包"]: return "战斗用品"

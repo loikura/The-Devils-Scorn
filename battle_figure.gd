@@ -2,6 +2,7 @@ extends Node3D
 ## One shared floor for original pixel actors and the chapter's larger cast.
 const Cast := preload("res://ink_actor.gd")
 const Gallery := preload("res://gallery.gd")
+const Folk:=preload("res://future/mourners.gd")
 const Players := preload("res://future/pixel_cast.gd")
 const Surface := preload("res://battle_figure.gdshader")
 const Eclipse := preload("res://battle_corona.gdshader")
@@ -27,6 +28,7 @@ var hero:=false
 
 static func aspect(id: String) -> float:
 	var ref := Cast.resolve(id)
+	if ref.begins_with("yard_"):return .98
 	if Players.TONES.has(ref): return .65
 	var cell := RETINUE.find(ref)
 	if cell>=0: return CELLS[cell].size.aspect()
@@ -54,6 +56,10 @@ static func place(stage, slot: String, id: String, foot: Vector2, height: float,
 	stage.puppet(slot,id,foot,maxf(.1,height),0.)
 	if pawn.hero:
 		pawn.pose(2 if facing>0. else (3 if facing<0. else 0),1 if strike>.30 else (3 if hurt>.29 else 0))
+	if id.begins_with("yard_"):
+		var cel:=Folk.idle(id.trim_prefix("yard_"),Time.get_ticks_msec()*.001)
+		pawn.ink.set_shader_parameter("drawing",cel)
+		if pawn.penumbra:pawn.penumbra.set_shader_parameter("drawing",cel)
 	var m:ShaderMaterial=pawn.ink
 	m.set_shader_parameter("bank",bank)
 	if pawn.penumbra: pawn.penumbra.set_shader_parameter("bank",bank)
@@ -101,7 +107,8 @@ func prepare(ref:String, facing:float, mono:bool, mirrored:bool, second:bool,chi
 	var cell:=RETINUE.find(ref)
 	var companion:=cell>=0
 	hero=Players.TONES.has(ref)
-	var page:=Players.frame(ref,2,0) if hero else (Gallery.texture("entourage") if companion else Gallery.actor(ref))
+	var mourner:=ref.begins_with("yard_")
+	var page:Texture2D=Folk.idle(ref.trim_prefix("yard_"),0.) if mourner else (Players.frame(ref,2,0) if hero else (Gallery.texture("entourage") if companion else Gallery.actor(ref)))
 	var crop:Rect2=CELLS[cell] if companion else Rect2(Vector2.ZERO,page.get_size())
 	var texel:=Vector2.ONE/page.get_size()
 	var rect:=Rect2(crop.position*texel,crop.size*texel)
@@ -112,8 +119,8 @@ func prepare(ref:String, facing:float, mono:bool, mirrored:bool, second:bool,chi
 	ink.set_shader_parameter("aspect",crop.size.aspect())
 	ink.set_shader_parameter("texel",texel)
 	ink.set_shader_parameter("flip",facing<0. and not companion and not hero)
-	ink.set_shader_parameter("native_pixels",hero)
-	var metric:=Players.height(ref) if hero else 1.
+	ink.set_shader_parameter("native_pixels",hero or mourner)
+	var metric:=Players.height(ref) if hero else (Folk.height(ref.trim_prefix("yard_")) if mourner else 1.)
 	ink.set_shader_parameter("metric",metric)
 	ink.set_shader_parameter("rows",128. if chief or ref=="watchman" else (56. if companion else 96.))
 	ink.set_shader_parameter("mono",mono)

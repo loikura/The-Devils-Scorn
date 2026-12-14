@@ -116,9 +116,8 @@ class Walker extends Node3D:
 		var facing:=2 if side>.45 else (3 if side<-.45 else (1 if toward.dot(lens.global_basis.z)<0. else 0))
 		gait=fposmod(gait+distance*8.92/SPEED,4.) if distance>0. else 0.
 		var step:=int(gait)
-		if view_index==4*facing+step:return
 		view_index=4*facing+step
-		ink.set_shader_parameter("drawings",Players.frame(key,facing,step))
+		ink.set_shader_parameter("drawings",Players.walk(key,facing,gait) if distance>0. else Players.idle(key,facing,Time.get_ticks_msec()*.001))
 		set_meta("cel",step)
 		set_meta("facing",facing)
 const SITES:={"grave":Vector2(-5.88,10.78),"coffin_0":Vector2(-3.95,-7.93),"coffin_1":Vector2(-3.95,-9.7),"coffin_2":Vector2(-3.95,-11.47),

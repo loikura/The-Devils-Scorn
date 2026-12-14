@@ -2,6 +2,20 @@ extends Control
 ## A small physical set per chapter. The run owns every reward, door and
 ## encounter. This surface only emits requests after arriving on foot.
 signal entered(id:String)
+signal pursued
+const Burial=preload("res://core/burial.gd")
+const Folk=preload("res://future/mourners.gd")
+var yard
+var locked:=false
+var homes:Dictionary={}
+var aside:Dictionary={}
+var meet:=""
+var chapel_frame:=0.
+var rise:=1.
+const PEEK=[Vector2(7.3,15.45),Vector2(-9.8,4.64),Vector2(9.1,-8.12),Vector2(16.9,3.98),Vector2(-18.,12.68),Vector2(-21.,-5.34),Vector2(6.1,-2.5)]
+
+
+var silence=preload("res://future/quiet.gd").new()
 const Places=preload("res://future/places.gd")
 const Clay=preload("res://paper_kiln.gd")
 const Cast=preload("res://future/pixel_cast.gd")
@@ -52,6 +66,7 @@ var clock:=0.
 var tracking:Vector2
 var motes:Array[Sprite3D]=[]
 static var maps:Dictionary={}
+static var scenery:Dictionary={}
 
 func _ready()->void:
 	mouse_filter=MOUSE_FILTER_STOP
@@ -70,27 +85,53 @@ func _ready()->void:
 	cam.environment.background_mode=Environment.BG_COLOR
 	cam.environment.background_color=Color(Places.TINT.get(place,["4e4350","211a28"])[1])
 	if has_node("/root/Preferences"):key_label=get_node("/root/Preferences").key_text("interact")
-	var kiln:=Clay.new(131)
-	kiln.lookout=true
+	var map_id:=place+("/vigil" if yard else "")
 	var blocks:=[]
-	Places.build(place,kiln,blocks,stage)
-	preload("res://future/outskirts.gd").build(place,kiln)
-	if place!=Places.SOLAR:
-		for r:Rect2 in blocks:
-			var c:=r.get_center()
-			kiln.shade(c.x+.13,c.y+.1,r.size.x*1.38+.61,r.size.y*1.3+.68,.46,.0)
-			if r.get_area()<4.:kiln.shade(c.x+.4,c.y+.32,r.size.x*1.45+1.42,r.size.y*1.45+.5,.26,-.56)
-	var batch:=kiln.flush(stage,"Layout")
-	if not kiln.patches.is_empty():
-		kiln.flush_shade(stage,"Shadows")
-		stage.get_node("Shadows").position.y=.022
-	paint.shader=preload("res://future/field.gdshader")
+	var batch:MeshInstance3D
+	if yard and scenery.has(map_id):
+		for part in scenery[map_id]:
+			var node:=MeshInstance3D.new()
+			node.name=part[0]
+			node.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			node.mesh=part[1]
+			node.material_override=part[2]
+			stage.add_child(node)
+		batch=stage.get_node("Layout")
+	else:
+		var kiln:=Clay.new(131)
+		kiln.lookout=true
+		if yard:
+			if yard.inside:
+				load("res://future/apartment.gd").build(kiln,blocks)
+			else:
+				kiln.box(0,-.24,0,49,.48,39,"38404a")
+				load("res://future/necropolis.gd").build(kiln,blocks)
+		else:
+			Places.build(place,kiln,blocks,stage)
+			preload("res://future/outskirts.gd").build(place,kiln)
+		if place!=Places.SOLAR:
+			for r:Rect2 in blocks:
+				var c:=r.get_center()
+				kiln.shade(c.x+.13,c.y+.1,r.size.x*1.38+.61,r.size.y*1.3+.68,.46,.0)
+				if r.get_area()<4.:kiln.shade(c.x+.4,c.y+.32,r.size.x*1.45+1.42,r.size.y*1.45+.5,.26,-.56)
+		batch=kiln.flush(stage,"Layout")
+		if not kiln.patches.is_empty():
+			kiln.flush_shade(stage,"Shadows")
+			stage.get_node("Shadows").position.y=.022
+		if yard:
+			scenery[map_id]=[]
+			for part in stage.get_children():
+				if part is MeshInstance3D:scenery[map_id].append([part.name,part.mesh,part.material_override])
+	paint.shader=load("res://future/necropolis_light.gdshader") if yard and not yard.inside else preload("res://future/field.gdshader")
 	paint.set_shader_parameter("reveal",true)
 	paint.set_shader_parameter("day",place==Places.SOLAR)
 	paint.set_shader_parameter("floor_surface",place!=Places.SOLAR)
 	batch.material_override=paint
-	if not maps.has(place):maps[place]=Paths.new(blocks)
-	paths=maps[place]
+	if not maps.has(map_id):
+		if yard:
+			maps[map_id]=Paths.new(blocks,Vector2(7,6),Vector2(0,4.5)) if yard.inside else Paths.new(blocks,Vector2(24,19),Vector2(0,16))
+		else:maps[map_id]=Paths.new(blocks)
+	paths=maps[map_id]
 	at=spawn if paths.free_at(spawn) and paths.seen.has(Vector2i((spawn*4.).round())) else paths.nearest(spawn)
 	tracking=at
 	if roster.is_empty():roster=["scavenger"]
@@ -116,25 +157,61 @@ func _ready()->void:
 			var double:=figure(Cast.frame(roster[j],0,0),1.83/Cast.height(roster[j]))
 			double.modulate=Color("a3b0cd")
 			put(double,paths.nearest(Vector2((j-.5*(roster.size()-1))*2.,-3.)))
-	for id in stops:
-		if survey:break
-		var pos:=paths.nearest(ANCHOR.get(id,Vector2.ZERO),targets.values())
-		targets[id]=pos
+	var sites:Dictionary=stops if not survey else (yard.visible_sites() if yard else {})
+	if yard:
+		# Allocate the whole visit once, even if a particular box has been emptied.
+		# That keeps the surviving cast still when a pickup rebuilds the field.
+		var roster_key:="indoor" if yard.inside else "grounds"
+		if not yard.sites.has(roster_key):
+			var marks:Dictionary={}
+			for id in yard.names:
+				if yard.indoor.has(id)!=yard.inside or id=="baby":continue
+				marks[id]=paths.nearest(yard.positions[id],marks.values())
+			for id in ["enter_chapel","cart","cabinet","watch","grave","cache","pawn","dealer","ash"]:
+				if not yard.inside:marks[id]=paths.nearest(yard.positions[id],marks.values())
+			yard.sites[roster_key]=marks
+		homes=yard.sites[roster_key].duplicate()
+	for id in sites:
+		var pos:Vector2=homes[id] if yard else paths.nearest(ANCHOR.get(id,Vector2.ZERO),homes.values())
+		homes[id]=pos
+		if not survey:targets[id]=pos
 		var pic:Texture2D
 		var tall:=.87
-		if ENVOY.has(id):
+		if yard and id in yard.people:
+			var role:String=yard.people[id]
+			pic=Folk.idle(role,0.)
+			tall=Burial.HEIGHT[role]/Folk.height(role)
+		elif id=="cart" and yard:
+			pic=Cast.idle("smuggler",0,0.)
+			tall=1.79/Cast.height("smuggler")
+		elif ENVOY.has(id):
 			pic=Props.portrait(preload("res://battle_district.gd").GARB.get(place,"boss") if id=="bell_warden" else ENVOY[id])
 			tall=2.8 if id=="bell_warden" else 1.9
 		elif id=="boss" and Places.C.FINALS.has(place):
 			pic=Props.portrait(Gallery.FINAL[Places.C.FINALS[place]])
 			tall=3.1
-		else:pic=Props.icon(TOKEN.get(id,"bell"))
+		else:pic=Props.icon(TOKEN.get(id,"box" if id.begins_with("box_") else "bell"))
 		if not pic:pic=Props.item("钥匙")
 		var model:=figure(pic,tall)
 		props[id]=model
 		put(model,pos)
-		if tall<1.:model.position.y=.26; model.get_child(0).position.y=-.20
-	if place=="预葬墓园":
+		if yard and id in ["stele","lodge","flower","coffin","flat","door","gate_out","enter_chapel","diary","dresser"]:
+			model.visible=false
+		elif yard and id.begins_with("soil_"):
+			model.visible=false
+		elif tall<1. and not (yard and id in yard.people):
+			model.position.y=.26
+			model.get_child(0).position.y=-.20
+	if yard and not yard.inside:
+		var spirit:=ghost()
+		for p:Vector2 in PEEK:
+			var w:=figure(spirit,.63,false)
+			w.position=Vector3(p.x,.06,p.y)
+			motes.append(w)
+		if yard.rising and "digger" in props and yard.active=="digger":
+			rise=0.
+			yard.rising=false
+	if place=="预葬墓园" and not yard:
 		for x in [-6.,8.,-10.]:
 			var w:=figure(ghost(),.71,false)
 			w.position=Vector3(x,0,4.-motes.size()*4.1)
@@ -191,11 +268,20 @@ func update_camera(delta:float)->void:
 	overview=lerpf(overview,1. if panorama else 0.,1.-exp(-delta*8.))
 	tracking=tracking.lerp(at,1.-exp(-delta*12.))
 	var solar:=place==Places.SOLAR
-	var angle:=deg_to_rad(lerpf(10.5 if solar else 26.,54.,overview))
-	var distance:=lerpf((15.1 if solar else 13.15)/zoom,35.5,overview)
+	var angle:=deg_to_rad(lerpf(10.5 if solar else (30. if yard else 26.),54.,overview))
+	var distance:=lerpf((15.1 if solar else 13.15)/zoom,69. if yard and not yard.inside else 35.5,overview)
+	if yard and not yard.inside and not survey:
+		# The rose window is high above the doorway. Raise the same camera on
+		# its approach, keeping feet and the entire walk target in frame.
+		var vista:float=(1.-smoothstep(3.,10.,absf(tracking.x)))*smoothstep(1.,7.,-tracking.y)*(1.-smoothstep(1.05,1.46,zoom))
+		if locked and yard.active=="digger":vista=0.
+		chapel_frame=lerpf(chapel_frame,vista,1.-exp(-delta*3.5))
+		angle-=deg_to_rad(12.)*chapel_frame
+		distance+=3.08*chapel_frame
 	var tilt:=Vector3(0.,sin(angle),cos(angle)).rotated(Vector3.UP,orbit)
 	var ahead:=Vector3.FORWARD.rotated(Vector3.UP,orbit)
 	var focus:=Vector3(tracking.x,2.60 if solar else 1.74,tracking.y)+ahead*(1.76 if solar else 1.84)
+	focus.y+=1.22*chapel_frame
 	focus=focus.lerp(Vector3(0,1.,0),overview)
 	cam.fov=lerpf(47. if solar else 43.,47.,overview)
 	cam.global_position=focus+tilt*distance
@@ -208,6 +294,13 @@ func update_camera(delta:float)->void:
 	paint.set_shader_parameter("sun_time",clock)
 	for j in motes.size():
 		var s:=motes[j]
+		if yard:
+			var blink:=cos(clock*.86+j*2.62)
+			var peek:=smoothstep(.12,.80,blink)*smoothstep(1.,2.7,at.distance_to(PEEK[j]))
+			s.visible=peek>.04
+			s.position.x=PEEK[j].x+(.35+.07*sin(clock*3.+j))*peek
+			s.position.y=-.45+1.66*peek+.073*cos(4.*clock+j)
+			continue
 		var wave:=sin(clock*1.6+float(j)*4.)
 		s.visible=wave>.1
 		s.position.y=.58+wave*.85
@@ -220,7 +313,7 @@ func pin_of(pos:Vector2,h:float)->Vector2:
 
 func marker(id:String)->Vector2:
 	var s:Sprite3D=props[id]
-	return pin_of(targets[id],s.pixel_size*s.texture.get_height()+s.position.y+.25)
+	return pin_of(Vector2(s.position.x,s.position.z),s.pixel_size*s.texture.get_height()+s.position.y+.25)
 
 func _draw()->void:
 	if not is_node_ready():return
@@ -228,8 +321,16 @@ func _draw()->void:
 	if not path.is_empty():
 		var p:=pin_of(path[-1],.1)
 		draw_arc(p,8.,0.,TAU,20,Color("fff4b6"),2.)
-	if survey:return
+	if survey or locked:return
+	if yard:
+		silence.draw(self)
+		for j in 28:
+			var p:=pin_of(Vector2(at.x+fposmod(j*4.78-at.x,20.)-10.+.35*sin(clock*.63+j),at.y+fposmod(j*6.2-at.y,18.)-11.),.73+sin(j+clock*.55)*.38)
+			var a:=.22+.22*cos(j+clock*1.86)
+			draw_circle(p,3.1,Color(.38,.86,.9,a*.28))
+			draw_circle(p,1.44,Color(.69,1.,.86,a))
 	for id in targets:
+		if yard and waypoint!=id and targets[id].distance_squared_to(at)>59.:continue
 		var p:=marker(id).round()
 		if p.y<0 or p.y>size.y or p.x<0 or p.x>size.x:continue
 		var gold:=Color("ffd586") if id in ["gate","toll","bell_warden","boss","fork_out"] else Color("bfe4da")
@@ -241,7 +342,7 @@ func _draw()->void:
 			var x:=clampf(p.x-length*.5,12.,size.x-length-12.)
 			draw_rect(Rect2(x-9.,p.y-22.,length+18.,27.),Color("151428ed"))
 			draw_string(font,Vector2(x,p.y-2.),caption,HORIZONTAL_ALIGNMENT_LEFT,-1.,16,gold)
-		elif id=="watch":
+		elif id=="watch" and not yard:
 			draw_circle(p,14.,Color("1e1522ed"))
 			draw_arc(p,14.,0.,TAU,24,Color("b68a52"),1.5)
 			draw_texture_rect(props[id].texture,Rect2(p-Vector2(10,10),Vector2(20,20)),false)
@@ -250,7 +351,7 @@ func _draw()->void:
 				draw_colored_polygon(PackedVector2Array([p+Vector2.UP*r,p+Vector2.RIGHT*r*.7,p+Vector2.DOWN*r,p+Vector2.LEFT*r*.7]),Color("201525") if r>5. else gold)
 
 func _gui_input(event:InputEvent)->void:
-	if not can_process() or not is_visible_in_tree():return
+	if locked or not can_process() or not is_visible_in_tree():return
 	if event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
 		zoom=clampf(zoom+.10*(1. if event.button_index==MOUSE_BUTTON_WHEEL_UP else -1.),.68,1.52)
 		panorama=false
@@ -271,12 +372,12 @@ func click_at(point:Vector2)->void:
 	var ground=Plane(Vector3.UP,0).intersects_ray(cam.project_ray_origin(px),cam.project_ray_normal(px))
 	if ground==null:return
 	var destination:=Vector2(ground.x,ground.z)
-	if absf(destination.x)>13. or absf(destination.y)>11.:return
+	if absf(destination.x)>paths.bounds.x+1. or absf(destination.y)>paths.bounds.y+1.:return
 	waypoint=""
 	path=paths.route(at,destination)
 
 func walk_to(id:String)->void:
-	if survey or not targets.has(id):return
+	if locked or survey or not targets.has(id):return
 	waypoint=id
 	path=paths.route(at,targets[id])
 	if close_to(id):arrive(id)
@@ -287,10 +388,29 @@ func close_to(id:String)->bool:
 func arrive(id:String)->void:
 	path.clear()
 	waypoint=""
-	if not survey and close_to(id):entered.emit(id)
+	if not locked and not survey and close_to(id) and (not yard or silence.allow(id)):
+		meet=id
+		if yard and (id in yard.people or id=="cart"):
+			face_guest(id)
+		entered.emit(id)
+
+func face_guest(id:String)->void:
+	if not props.has(id):return
+	var spot:Vector2=homes[id]
+	var side:=1. if spot.x>=at.x else -1.
+	# Frame a conversation even after a head-on approach. The resident moves,
+	# never the player, and both feet must remain on the same walkable surface.
+	if absf(spot.x-at.x)<1.31:
+		for sign_:float in [side,-side]:
+			var p:=Vector2(at.x+sign_*1.48,spot.y)
+			if paths.clear(spot,p) and paths.clear(at,p):
+				side=sign_
+				aside[id]=p
+				break
+	direction[0]=2 if side>0. else 3
 
 func _unhandled_key_input(event:InputEvent)->void:
-	if not (event is InputEventKey and event.pressed and not event.echo) or not is_visible_in_tree():return
+	if locked or not (event is InputEventKey and event.pressed and not event.echo) or not is_visible_in_tree():return
 	if not survey and InputMap.has_action("journey_interact") and event.is_action_pressed("journey_interact"):
 		if not near_id.is_empty():
 			get_viewport().set_input_as_handled()
@@ -315,6 +435,13 @@ func _process(delta:float)->void:
 
 func move(axes:Vector2,dt:float,sprint:bool)->void:
 	clock+=dt
+	if locked:
+		axes=Vector2.ZERO
+		path.clear()
+		waypoint=""
+		if meet!=yard.active:
+			meet=yard.active
+			face_guest(meet)
 	var remaining:=dt*(6.8 if sprint else 3.9)
 	var start:=at
 	if not axes.is_zero_approx():
@@ -354,8 +481,34 @@ func move(axes:Vector2,dt:float,sprint:bool)->void:
 			else:direction[j]=0 if offset.y>0. else 1
 			followers[j]=pos
 			put(cast[j],pos)
-		var image:=Cast.frame(roster[j],direction[j],frame)
+		var image:=Cast.walk(roster[j],direction[j],gaits[j]) if offset.length_squared()>.000001 else Cast.idle(roster[j],direction[j],clock+.43*j)
 		if cast[j].texture!=image:cast[j].texture=image
+	if yard:
+		for id in props:
+			var s:Sprite3D=props[id]
+			var t:=clock+posmod(str(id).hash(),217)*.107
+			if id=="cart":s.texture=Cast.idle("smuggler",0,t)
+			if id not in yard.people:continue
+			var kind:String=yard.people[id]
+			s.texture=Folk.idle(kind,t)
+			var pos:Vector2=homes[id]
+			var dist:=pos.distance_to(at)
+			if aside.has(id):
+				if not locked and dist>2.:aside.erase(id)
+				else:pos=aside[id]
+			elif kind in ["hound","crow","imp","ghoul"]:
+				var roam:=Vector2(.58*sin(t*.86),.22*sin(t*1.72))*smoothstep(1.6,3.9,dist)
+				if paths.clear(pos,pos+roam):pos+=roam
+			pos=Vector2(s.position.x,s.position.z).lerp(pos,1.-exp(-dt*14.))
+			put(s,pos)
+			if kind=="shade":s.position.y+=.15+.09*sin(t*2.)
+			if kind=="digger" and rise<1.:
+				rise=minf(1.,rise+dt*1.7)
+				s.position.y-=3.21*(1.-smoothstep(.0,1.,rise))
+				s.get_child(0).visible=rise>.93
+			s.modulate=Color("f4e2df").lerp(Color("b4bed3"),smoothstep(2.,14.,dist))
+			if (locked and id==meet) or kind in ["ghoul","hound","crow"]:s.flip_h=pos.x<at.x
+		if not locked and not survey and not yard.inside:silence.tick(self,dt,sprint and at.distance_squared_to(start)>.000001)
 	var was:=near_id
 	near_id=""
 	for id in targets:

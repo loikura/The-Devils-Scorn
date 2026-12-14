@@ -28,7 +28,7 @@ class Glimpse extends SubViewport:
 		"断旗军营":[Vector3(2.,7.7,10.95),Vector3(0,1.18,-4.74)],
 		"黑蜡陈列馆":[Vector3(-2.9,5.3,6.8),Vector3(0,1.85,-5.9)],
 		"沉井铸币厂":[Vector3(2.6,6.7,7.7),Vector3(0,1.6,-5.9)],
-		"预葬墓园":[Vector3(-2.4,6.1,8.3),Vector3(0,1.63,-4.38)],
+		"预葬墓园":[Vector3(-5.8,6.1,6.4),Vector3(0,3.7,-13.9)],
 		"明日总装厂":[Vector3(3.,6.1,10.3),Vector3(-.6,4.47,-7.)],
 		"天王星·倒悬王庭":[Vector3(-2.,7.9,9.9),Vector3(0.,3.85,-7.1)],
 		"身后戏院":[Vector3(1.45,6.55,9.8),Vector3(0.,3.85,-6.8)],
@@ -65,9 +65,15 @@ class Glimpse extends SubViewport:
 		# A stale name in a legacy save must not dispatch to an undefined map.
 		if id == Places.HALL: id = "预葬墓园"
 		elif id not in Places.names(): id = "岔路"
-		Places.build(id,kiln,[],stage)
+		if id=="预葬墓园":
+			kiln.box(0,-.24,0,49,.48,39,"38404a")
+			preload("res://future/necropolis.gd").build(kiln,[])
+		else:Places.build(id,kiln,[],stage)
 		var layout := kiln.flush(stage,"Layout")
-		material.shader = Field
+		material.shader = preload("res://future/necropolis_light.gdshader") if id=="预葬墓园" else Field
+		if id=="预葬墓园":
+			material.set_shader_parameter("eye",18.)
+			material.set_shader_parameter("reveal",false)
 		material.set_shader_parameter("day",id==Places.SOLAR)
 		material.set_shader_parameter("floor_surface",id!=Places.SOLAR)
 		material.set_shader_parameter("pawn",shot[1])

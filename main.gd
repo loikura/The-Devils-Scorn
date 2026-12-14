@@ -85,9 +85,15 @@ func new_run() -> void:
 		var value := arg.trim_prefix("--journey-seed=" if legacy else "--pixel-seed=")
 		if value.is_valid_int() and str(int(value)) == value:
 			run_seed = int(value)
-			version = 17 if legacy else Run.STORY_VERSION
+			version = 17 if legacy else 18
 			pawn_path = "user://preview-pawn.cfg" if legacy else "user://pixel-preview-pawn.cfg"
 			break
+	if "--grave" in args:
+		for arg in args:
+			if arg.begins_with("--vigil-seed="):run_seed=int(arg.trim_prefix("--vigil-seed="))
+		while Run.Chapters.new(run_seed,19).names_for_next().front()!=Run.Burial.REGION:run_seed+=1
+		version=19
+		pawn_path="user://burial-preview-pawn.cfg"
 	game = Run.new(run_seed,PawnLedger.read_item(pawn_path),true,version)
 	game.choose("pick_origin")
 	draw_screen()
@@ -139,8 +145,8 @@ func table_info() -> void:
 	var phase: int = game.table.phase
 	var phases = game.Table.Phase
 	if game.rules_version >= 15:
-		var phase_name := ["四件取一","观察对面","选一张扣下","开牌或跳过","最后的申诉","结算"]
-		var en_name := ["Choose one item","Watch the rival","Play one card","Reveal or pass","Appeal","Result"]
+		var phase_name := ["四件取二" if game.rules_version>=19 else "四件取一","观察对面","选一张扣下","开牌或跳过","最后的申诉","结算"]
+		var en_name := ["Pick two items" if game.rules_version>=19 else "Choose one item","Watch the rival","Play one card","Reveal or pass","Appeal","Result"]
 		heading.text += "　·　"+prefs.t(phase_name[phase],en_name[phase])
 	var stake: String = prefs.t("罚金 25，怯懦 +5，傲慢 −5","25 gold, fear +5, pride −5")
 	if game.wager_target == "demon":
@@ -275,6 +281,10 @@ func atlas_stops() -> Dictionary:
 	var in_fork: bool = game.stage == Run.Stage.FORK
 	var road = game.road.fork_map if in_fork else game.road
 	var available: Array = game.chapter_stops()
+	if game.yard and not in_fork:
+		stops=game.yard.visible_sites()
+		if game.yard.inside:return stops
+		stops.enter_chapel="守夜礼拜堂"
 	# Keep the main objective first. Use stable IDs even when a place has
 	# a different caption per chapter or when an encounter has closed.
 	var order := ["fork_out","fork_shrine","fork_rest"] if in_fork else [
@@ -296,6 +306,9 @@ func atlas_arrival(id: String, source: Control) -> void:
 	if not is_instance_valid(source) or source != atlas_view or get_tree().paused: return
 	if id not in source.stops or not source.close_to(id): return
 	if game.stage not in [Run.Stage.ROAD,Run.Stage.FORK]: return
+	if game.yard and game.stage==Run.Stage.ROAD and id in game.yard.names:
+		act("yard:"+id)
+		return
 	if id == "enter_chapel":
 		if game.can_choose(id):
 			game.chapel.pixel = true
@@ -314,12 +327,17 @@ func atlas_party() -> Array:
 
 func atlas_place() -> String:
 	if game.stage == Run.Stage.FORK: return "岔路"
+	if game.yard and game.yard.inside:return Run.Burial.ROOM
 	if game.has_finale() and game.all_dead_before_gate(): return AtlasWorld.Places.MIRROR
 	return game.road.chapter
 
 func atlas_location() -> String:
 	if game.stage == Run.Stage.FORK: return game.road.chapter+"/fork"
 	return atlas_place()+"/road"
+
+func caught_in_yard(source:Control)->void:
+	if is_instance_valid(source) and atlas_view==source and game.stage==Run.Stage.ROAD and game.yard:
+		act("yard:baby")
 
 func show_atlas() -> void:
 	var in_fork: bool = game.stage == Run.Stage.FORK
@@ -330,7 +348,12 @@ func show_atlas() -> void:
 		atlas_view.name = "AtlasWorld"
 		atlas_view.place = place
 		atlas_view.stops = atlas_stops()
-		atlas_view.spawn = atlas_positions.get(atlas_key,Vector2(0,8))
+		var entry:=Vector2(0,8)
+		if game.yard and not in_fork:
+			atlas_view.yard=game.yard
+			entry=Vector2(0,4.05) if game.yard.inside else Vector2(0,16)
+			atlas_view.pursued.connect(caught_in_yard.bind(atlas_view),CONNECT_DEFERRED)
+		atlas_view.spawn = atlas_positions.get(atlas_key,entry)
 		atlas_view.zoom = atlas_zoom
 		atlas_view.roster = atlas_party()
 		atlas_view.process_mode = Node.PROCESS_MODE_PAUSABLE
@@ -341,13 +364,34 @@ func show_atlas() -> void:
 		atlas_view.stops = atlas_stops()
 		atlas_view.queue_redraw()
 	var map = atlas_view
+	map.locked=game.stage==Run.Stage.YARD
+	if map.locked:map.path.clear()
+	if map.locked:
+		heading.text=game.yard.names[game.yard.active]
+		var speech:=Label.new()
+		speech.text=game.yard.line
+		speech.add_theme_color_override("font_color",Color("f8dfbb"))
+		speech.add_theme_font_size_override("font_size",19)
+		speech.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+		box.add_child(speech)
+		var actions:=HFlowContainer.new()
+		actions.add_theme_constant_override("h_separation",8)
+		box.add_child(actions)
+		var menu:Dictionary=game.options()
+		for id in menu:button_line(menu[id],act.bind(id),actions)
+		label_line("出面者　"+game.members[game.road.speaker].name,17)
+		if not game.events.is_empty():label_line(game.events.back(),15)
+		return
 	var chapter: String = prefs.t("最终章","Final chapter") if game.has_finale() else prefs.t("第 %d / %d 章","Chapter %d / %d") % [game.chapters.visited.size(),game.chapters.regular_count]
 	heading.text = chapter+"　"+prefs.word(place)
 	var row := HFlowContainer.new()
 	row.add_theme_constant_override("h_separation",8)
 	box.add_child(row)
-	for stop in map.stops:
-		if row.get_child_count() >= 4: break
+	var links:Array=map.stops.keys()
+	if map.yard:links=["door","diary","dresser","bride"] if game.yard.inside else ["enter_chapel","flat","lodge","stele","gate_out"]
+	for stop in links:
+		if not map.stops.has(stop):continue
+		if row.get_child_count() >= (5 if map.yard else 4): break
 		var button := button_line(map.stops[stop],map.walk_to.bind(stop),row)
 		button.set_meta("atlas_stop",stop)
 		button.custom_minimum_size.y = 42.
@@ -362,7 +406,9 @@ func show_atlas() -> void:
 	box.add_child(keys)
 	var leader: Dictionary = game.members[game.leader]
 	label_line(prefs.t("%s　生命 %d / %d　金币 %d","%s   HP %d / %d   Gold %d") % [prefs.word(leader.name),leader.hp,leader.max_hp,game.coins],16)
-	if not in_fork and not game.has_finale():
+	if map.yard:
+		label_line("墓园钥匙　已取得　·　可从东门离开" if game.yard.unlocked else "留心随遗物藏着的钥匙　·　东门上锁",15)
+	elif not in_fork and not game.has_finale():
 		var cleared := 0
 		for id in ["gate","toll","bell_warden"]:
 			if game.road.creatures.resolved.has(id): cleared += 1
@@ -426,7 +472,8 @@ func action_caption(id: String, caption: String) -> String:
 
 func show_wager_seating(actions: Dictionary) -> void:
 	show_surface()
-	if game.wager_target == "duel" and game.chapters and game.wager_source == Run.Stage.BOSS:
+	if game.wager_target=="grave_prize" and game.yard:label_line("对手　"+str(game.yard.names[game.yard.active]))
+	elif game.wager_target == "duel" and game.chapters and game.wager_source == Run.Stage.BOSS:
 		label_line(prefs.t("赢则弩手退场；输则出牌者阵亡。","Win and the archer withdraws. Lose and the seated player dies."))
 	elif game.wager_target == "duel": label_line(prefs.t("赌注：通行权；输掉整场，出牌者阵亡。","Stake: passage. A final loss kills the seated player."))
 	elif game.wager_target == "demon": label_line(prefs.t("赌注：全队的灵魂。","Stake: the souls of your party."))
@@ -458,7 +505,8 @@ func draft_cards(actions: Dictionary) -> void:
 		pick.custom_minimum_size.y = 42
 		pick.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 		pick.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		pick.text = prefs.t("选取 ","Take ") + prefs.word(item)
+		pick.disabled=not actions.has(id)
+		pick.text = (prefs.t("已选 ","Taken ") if pick.disabled else prefs.t("选取 ","Take ")) + prefs.word(item)
 		pick.pressed.connect(act.bind(id))
 		grid.add_child(pick)
 		var detail: String = Surface.Etching.item_hint(item,prefs)
@@ -472,6 +520,8 @@ func draft_cards(actions: Dictionary) -> void:
 		pick.mouse_exited.connect(hint.hide)
 
 func draw_screen() -> void:
+	if game.stage!=Run.Stage.TABLE and has_node("WagerEffects") and not game.history.is_empty() and game.history.back() not in ["compare","skip","accept","die"]:
+		get_node("WagerEffects").get_child(0).stop()
 	score.for_story(game)
 	var keep_atlas := false
 	if is_instance_valid(atlas_view) and not atlas_key.is_empty():
@@ -479,7 +529,7 @@ func draw_screen() -> void:
 		atlas_zoom = atlas_view.zoom
 		# Inventory edits and a new speaker only affect the dock. Keep the
 		# live camera and navigation when the actors and locations match.
-		if game.rules_version >= 18 and game.stage in [Run.Stage.ROAD,Run.Stage.FORK]:
+		if game.rules_version >= 18 and game.stage in [Run.Stage.ROAD,Run.Stage.FORK,Run.Stage.YARD]:
 			keep_atlas = atlas_key == atlas_location() and atlas_view.roster == atlas_party() and atlas_view.stops.keys() == atlas_stops().keys()
 	if not keep_atlas: atlas_view = null
 	var in_chapel: bool = game.stage == Run.Stage.CHAPEL
@@ -518,6 +568,9 @@ func draw_screen() -> void:
 		return
 	if game.stage == Run.Stage.CABINET:
 		show_cabinet()
+		return
+	if game.stage==Run.Stage.YARD:
+		show_atlas()
 		return
 	if game.stage in [Run.Stage.ROAD,Run.Stage.FORK]:
 		show_road()
@@ -690,7 +743,7 @@ func draw_screen() -> void:
 	var drafting: bool = game.stage == Run.Stage.TABLE and game.table.phase == game.Table.Phase.DRAFT
 	if drafting: draft_cards(actions)
 	var parent: Control = box
-	if game.stage == Run.Stage.TABLE and game.table.phase == game.Table.Phase.PICK:
+	if game.stage == Run.Stage.TABLE and (game.table.phase == game.Table.Phase.PICK or game.table.targeting == game.Items.DREAM):
 		var grid := HFlowContainer.new()
 		box.add_child(grid)
 		parent = grid

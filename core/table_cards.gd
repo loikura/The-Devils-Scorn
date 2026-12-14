@@ -1,6 +1,7 @@
 extends RefCounted
 
 const COUNT := 54
+const ACE_CLUBS := (14 - 2) * 4
 const SUITS := ["♣","♦","♥","♠"]
 const FACES := ["2","3","4","5","6","7","8","9","10","J","Q","K","A"]
 

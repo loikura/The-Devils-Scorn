@@ -11,12 +11,24 @@ var luck: Array
 var distributions: Array
 var fixed_die: bool
 var live_catalog := false
+# Story v19 reserves the first pick and commits both picks together. Old
+# recordings keep the original single click, same NPC draw and RNG sequence.
+var double_draft := false
+var first_choices := [-1,-1]
 # Keep the historical play_<face> action for the first copy. Later copies also
 # identify the exact slot because a left-hand gift depends on the surviving order.
 var indexed_duplicates := false
 var picked_slot := -1
 var hidden_tray: bool
 var starting_tools := [[], []]
+var weeping_unlocked := [false, false]
+# Terminal relics belong to the player at this seat. Commit on target confirmation only.
+var relics: Array = []
+var joke_slot := -1
+var joke_finisher := false
+var dream_open := false
+var dream_round := 0
+var dream_slot := -1
 var forced_prefix: Array
 var future_open := false
 var phase: Phase
@@ -48,6 +60,7 @@ var last_reveal: Array = []
 
 func _init(random: RandomNumberGenerator, target: int, actor: Dictionary, rival: Dictionary, gift: bool = false, live := false) -> void:
 	live_catalog = live
+	if live: relics = actor.get("items", [])
 	rng = random
 	goal = clampi(target, 1, 3)
 	luck = [actor.get("luck", 0), rival.get("luck", 0)]
@@ -56,6 +69,7 @@ func _init(random: RandomNumberGenerator, target: int, actor: Dictionary, rival:
 	fixed_die = gift or Items.DIE in actor.get("items", [])
 	var players := [actor, rival]
 	for seat in 2:
+		weeping_unlocked[seat] = live_catalog and Items.WEEPING in players[seat].get("items", [])
 		for tool in Items.TABLE_GIFTS:
 			if Items.owns(players[seat].get("items", []), tool):
 				starting_tools[seat].append(tool)
@@ -63,6 +77,10 @@ func _init(random: RandomNumberGenerator, target: int, actor: Dictionary, rival:
 	_restart()
 
 func _restart() -> void:
+	# An appeal redeals the hand. An opened dream lasts for the entire wager.
+	joke_slot = -1
+	joke_finisher = false
+	dream_round = 0
 	last_reveal = []
 	round_no = 1
 	ties = 0
@@ -78,12 +96,14 @@ func _restart() -> void:
 	_draft()
 
 func _draft() -> void:
+	dream_slot = -1
 	for seat in 2:
 		for item in deferred_loot[seat]:
 			_add_item(seat, item)
 	deferred_loot = [[], []]
-	trays = [Items.offer(distributions[0], rng, live_catalog), []]
+	trays = [Items.offer(distributions[0], rng, live_catalog, weeping_unlocked[0]), []]
 	masks = [[], []]
+	first_choices = [-1, -1]
 	choices = [-1, -1]
 	scoped = [false, false]
 	selected = [-1, -1]
@@ -143,27 +163,37 @@ func observed_tray(target: int) -> Array:
 		return []
 	return (trays[target] if masks[target].is_empty() else masks[target]).duplicate()
 
-func observed_pick(observer: int) -> String:
+func observed_picks(observer: int) -> Array:
 	var target := 1 - observer
 	if not scoped[observer] or choices[target] < 0:
-		return ""
+		return []
 	var reported: Array = trays[target] if masks[target].is_empty() else masks[target]
-	return reported[choices[target]]
+	if double_draft: return [reported[first_choices[target]],reported[choices[target]]]
+	return [reported[choices[target]]]
+
+func observed_pick(observer: int) -> String:
+	return "、".join(observed_picks(observer))
 
 func _npc_select() -> void:
-	trays[1] = Items.offer(distributions[1], rng, live_catalog)
+	trays[1] = Items.offer(distributions[1], rng, live_catalog, weeping_unlocked[1])
 	if _available(1,Items.COAT): _spend(1,Items.COAT)
 	for item in [Items.PURSE, Items.GLOVE, Items.SCOPE]:
 		if _available(1, item):
 			_use_draft_tool(1, item)
-	var pick := rng.randi_range(0, 3)
-	var preferred := Items.GLOVE if observed_pick(1) == Items.SCOPE else Items.SCOPE
-	for item in [preferred, Items.HOOK, Items.DANCE, Items.WRIT, Items.TICKET, Items.GLOVE, Items.PURSE]:
-		if trays[1].has(item):
-			pick = trays[1].find(item)
-			break
-	choices[1] = pick
+	var preferred := Items.GLOVE if Items.SCOPE in observed_picks(1) else Items.SCOPE
+	var options_ := [0,1,2,3]
+	if double_draft:
+		first_choices[1] = _npc_item(options_, preferred)
+		options_.erase(first_choices[1])
+	choices[1] = _npc_item(options_, preferred)
 	phase = Phase.OBSERVE
+
+func _npc_item(candidates: Array, preferred: String) -> int:
+	var pick: int = candidates[rng.randi_range(0,candidates.size()-1)]
+	for item in [preferred, Items.WEEPING, Items.HOOK, Items.DANCE, Items.WRIT, Items.TICKET, Items.GLOVE, Items.PURSE]:
+		var slot: int = trays[1].find(item)
+		if slot in candidates: return slot
+	return pick
 
 func can_pass(seat: int) -> bool:
 	return forced_prefix[seat] == 0 and passes[seat] > 0 and round_no < 4 * goal - 1
@@ -183,9 +213,13 @@ func playable(seat: int) -> Array:
 func _alter_card(seat: int, item: String, index: int) -> void:
 	_spend(seat, item)
 	if item == Items.TICKET:
+		if seat == 0 and index == joke_slot: joke_slot = -1
 		hands[seat][index] = Cards.draw(luck[seat], rng)
+	elif item == Items.WEEPING:
+		hands[seat][index] = Cards.ACE_CLUBS
 	else:
 		var other_index := rng.randi_range(0, hands[1 - seat].size() - 1)
+		if (index if seat == 0 else other_index) == joke_slot: joke_slot = -1
 		var swap: int = hands[seat][index]
 		hands[seat][index] = hands[1 - seat][other_index]
 		hands[1 - seat][other_index] = swap
@@ -211,6 +245,8 @@ func _npc_prepare() -> void:
 	for item in [Items.TICKET, Items.HOOK]:
 		if _available(1, item):
 			_alter_card(1, item, hands[1].find(hands[1].min()))
+	if _available(1, Items.WEEPING) and hands[1].min() < Cards.ACE_CLUBS:
+		_alter_card(1, Items.WEEPING, hands[1].find(hands[1].min()))
 	if _available(1, Items.GLASS):
 		var own: int = hands[1].find(hands[1].min())
 		var backs := []
@@ -278,7 +314,7 @@ func _forecast() -> Dictionary:
 		return {}
 	var tools := []
 	for item in used_items[1]:
-		if item in Items.REVEAL or item in [Items.TICKET, Items.HOOK, Items.GLASS, Items.DANCE, Items.LEFT_HAND, Items.WRIT]:
+		if item in Items.REVEAL or item in [Items.TICKET, Items.WEEPING, Items.HOOK, Items.GLASS, Items.DANCE, Items.LEFT_HAND, Items.WRIT]:
 			tools.append(item)
 	if phase == Phase.COMPARE:
 		return {"card": selected[1], "tools": tools}
@@ -288,9 +324,36 @@ func _forecast() -> Dictionary:
 		tools.append(Items.WRIT)
 	return {"card": plan.card, "tools": tools}
 
+func _own_play_slot() -> int:
+	return picked_slot if picked_slot >= 0 else hands[0].find(selected[0])
+
+func _may_dream() -> bool:
+	return (dream_open or Items.DREAM in relics) and dream_round != round_no and hands[1].size() > 1
+
+func _dream(back: int) -> void:
+	# Public indices enumerate only the hidden cards left in hand. Never expose
+	# where the opponent's already selected card came from, even for duplicates.
+	if not dream_open:
+		relics.erase(Items.DREAM)
+		dream_open = true
+	dream_round = round_no
+	var original: int = hands[1].find(selected[1])
+	dream_slot = back if back < original else back+1
+	selected[1] = hands[1][dream_slot]
+	_clear_target()
+
 func _compare(player_pass: bool) -> void:
+	var own := _own_play_slot()
+	var played_joke := joke_slot >= 0 and own == joke_slot
+	if played_joke: joke_slot = -1
+	elif own < joke_slot: joke_slot -= 1
 	for seat in 2:
-		if forced_prefix[seat] > 0:
+		if seat == 1 and dream_slot >= 0:
+			# The original choice stays in hand. Ignore the normal choice restrictions
+			# but still spend exactly one card, preserving the order of every other card.
+			hands[1].remove_at(dream_slot)
+			if dream_slot < forced_prefix[1]: forced_prefix[1] -= 1
+		elif forced_prefix[seat] > 0:
 			hands[seat].pop_front()
 			forced_prefix[seat] -= 1
 		elif seat == 0 and picked_slot >= 0:
@@ -313,6 +376,7 @@ func _compare(player_pass: bool) -> void:
 			if used_items[1-seat].has(Items.CLAIM): owner = 1-seat
 			elif used_items[seat].has(Items.COFFIN): owner = seat
 			if owner >= 0:
+				if seat == 0 and owner == 0 and played_joke: joke_slot = hands[0].size()
 				hands[owner].append(selected[seat])
 				note = "本轮跳过。%s收下%s。" % ["你" if owner == 0 else "对手",Cards.label(selected[seat])]
 	elif revealed[0] == revealed[1]:
@@ -330,6 +394,10 @@ func _compare(player_pass: bool) -> void:
 		note = "%s 对 %s。%s赢一分。" % [Cards.label(revealed[0]), Cards.label(revealed[1]), "你" if winner == 0 else "对手"]
 		if forced:
 			note = "跳过被否决。" + note
+		if winner == 0 and played_joke:
+			joke_finisher = true
+			scores[0] = goal
+			note = "%s 对 %s。荒谬笑话让你赢下整场。" % [Cards.label(revealed[0]), Cards.label(revealed[1])]
 		if scores[winner] == goal:
 			won = winner == 0
 			phase = Phase.DONE if won or used_die else Phase.APPEAL
@@ -361,10 +429,12 @@ func _play_id(action: String) -> int:
 func can_choose(action: String) -> bool:
 	# Common actions validate without building UI labels for the hand and all blind targets.
 	if phase == Phase.DRAFT and action in ["take_0", "take_1", "take_2", "take_3"]:
-		return true
+		return not double_draft or first_choices[0] != int(action.right(1))
 	if phase == Phase.OBSERVE and action == "cards":
 		return true
 	if phase == Phase.COMPARE:
+		if targeting == Items.DREAM: return options().has(action)
+		if action == "dream": return _may_dream()
 		if action.begins_with("reveal:"):
 			var item := action.trim_prefix("reveal:")
 			return item in Items.REVEAL and _available(0,item)
@@ -392,6 +462,7 @@ func options() -> Dictionary:
 	match phase:
 		Phase.DRAFT:
 			for i in 4:
+				if double_draft and first_choices[0] == i: continue
 				actions["take_%d" % i] = "选取 " + str(trays[0][i])
 			if _available(0, Items.COAT): actions["coat"] = "挂起错号衣帽牌"
 			if _available(0, Items.GLOVE): actions["glove"] = "使用魔术师手套"
@@ -412,6 +483,8 @@ func options() -> Dictionary:
 					var face := Cards.label(hands[0][i])
 					if targeting == Items.GLASS:
 						face += " → " + Cards.label(Cards.mirror(hands[0][i]))
+					elif targeting == Items.WEEPING:
+						face += " → " + Cards.label(Cards.ACE_CLUBS)
 					actions["own_%d" % i] = ("✓ " if i == own_slot else "") + face
 				if targeting == Items.GLASS:
 					for i in hands[1].size():
@@ -424,7 +497,9 @@ func options() -> Dictionary:
 			for slot in (1 if forced_prefix[0] > 0 else hands[0].size()):
 				var face: int = hands[0][slot]
 				if face in legal: actions[slot_action(slot)] = Cards.label(face)
+			if joke_slot < 0 and Items.JOKE in relics: actions["joke"] = Items.JOKE
 			if _available(0, Items.TICKET): actions["ticket"] = "用车票换一张手牌"
+			if _available(0, Items.WEEPING): actions["weeping"] = "变一张为梅花 A"
 			if _available(0, Items.HOOK): actions["hook"] = "用银钩交换一张手牌"
 			if _available(0, Items.GLASS): actions["glass"] = "用天秤翻转牌面"
 			if _available(0, Items.LEFT_HAND): actions["left_hand"] = "用贪婪的左手点金"
@@ -433,6 +508,12 @@ func options() -> Dictionary:
 				actions["red"] = "邀对手与红牌共舞"
 				actions["black"] = "邀对手与黑牌共舞"
 		Phase.COMPARE:
+			if targeting == Items.DREAM:
+				for i in hands[1].size()-1:
+					actions["swap_%d" % i] = "牌背 %d" % (i+1)
+				actions["cancel"] = "取消"
+				return actions
+			if _may_dream(): actions["dream"] = "再入梦境" if dream_open else Items.DREAM
 			for item in Items.REVEAL:
 				if _available(0,item): actions["reveal:"+item] = "暗用"+item
 			if _available(0, Items.WRIT): actions["writ"] = "暗用伪造的弃权书"
@@ -457,6 +538,7 @@ func choose(action: String) -> bool:
 		"cards":
 			for seat in 2:
 				var source := 1-seat if used_items[0].has(Items.COAT) != used_items[1].has(Items.COAT) else seat
+				if double_draft: _add_item(seat, trays[source][first_choices[source]])
 				_add_item(seat, trays[source][choices[source]])
 			phase = Phase.PICK
 			_npc_prepare()
@@ -466,6 +548,9 @@ func choose(action: String) -> bool:
 			_spend(0, Items.FUTURE)
 			future_open = true
 		"ticket": targeting = Items.TICKET
+		"weeping": targeting = Items.WEEPING
+		"joke": targeting = Items.JOKE
+		"dream": targeting = Items.DREAM
 		"hook": targeting = Items.HOOK
 		"cancel": _clear_target()
 		"flip":
@@ -493,10 +578,18 @@ func choose(action: String) -> bool:
 					_gild_prefix(0, index)
 					_clear_target()
 				"take":
-					choices[0] = index
-					_npc_select()
+					if double_draft and first_choices[0]<0:
+						first_choices[0] = index
+					else:
+						choices[0] = index
+						_npc_select()
+				"swap": _dream(index)
 				"own":
-					if targeting == Items.GLASS:
+					if targeting == Items.JOKE:
+						relics.erase(Items.JOKE)
+						joke_slot = index
+						_clear_target()
+					elif targeting == Items.GLASS:
 						own_slot = -1 if own_slot == index else index
 					else:
 						_alter_card(0, targeting, index)
@@ -517,8 +610,10 @@ func visible() -> Dictionary:
 	return {"round": round_no, "limit": 4 * goal - 1, "ties": ties, "goal": goal, "scores": scores.duplicate(),
 		"passes": passes.duplicate(), "hand": hands[0].duplicate(), "bag": bags[0].duplicate(),
 		"forced_prefix": forced_prefix[0], "forecast": _forecast(),
+		"joke_slot": joke_slot, "playing_joke": phase == Phase.COMPARE and joke_slot >= 0 and _own_play_slot() == joke_slot,
+		"dream_open": dream_open, "dream_used": dream_round == round_no,
 		"color": colors[0], "targeting": targeting, "selected_card": selected[0], "opponent_tray": observed_tray(1),
-		"observed_pick": observed_pick(0), "die_available": not used_die, "note": note}
+		"observed_pick": observed_pick(0), "observed_picks": observed_picks(0), "die_available": not used_die, "note": note}
 
 static func charge(base: int, percent: int) -> int:
 	return roundi(float(base * percent) / 100.0)

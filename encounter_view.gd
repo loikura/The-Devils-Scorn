@@ -59,6 +59,8 @@ func _ready() -> void:
 			game.stage in [game.Stage.SELECT_FIGHTER,game.Stage.TABLE] and game.wager_source == game.Stage.CHAPEL)
 		if at_bell:
 			kind = "chapel_pixel" if game.chapel and game.chapel.pixel else "chapel"
+		elif game.yard and (game.battle.burial_actor if in_combat else _at_graveside_table()):
+			room = "闹鬼公寓" if game.yard.inside else "墓园前庭"
 		stage = Stage.acquire(self,room,kind)
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	custom_minimum_size = Vector2(0,154)
@@ -79,7 +81,7 @@ func _ready() -> void:
 		ribbon = Ribbon.attach(host)
 		if last not in ["compare","skip"] and not ribbon.receipt.is_empty(): ribbon.stop()
 		match ledger.phase:
-			ledger.Phase.DRAFT: dealing = last not in ["scope","purse","glove","coat"]
+			ledger.Phase.DRAFT: dealing = not last.begins_with("take_") and last not in ["scope","purse","glove","coat"]
 			ledger.Phase.OBSERVE: dealing = last.begins_with("take_")
 			ledger.Phase.PICK:
 				dealing = last == "cards"
@@ -107,7 +109,7 @@ func _exit_tree() -> void:
 		if pair.size()==2:
 			verdict = "win" if pair[0]>pair[1] else "loss" if pair[0]<pair[1] else "tie"
 		var forced: bool = pair.size()==2 and initial_passes != ledger.visible().passes
-		ribbon.show_result(pair,verdict,forced)
+		ribbon.show_result(pair,verdict,forced,ledger.joke_finisher)
 		return
 	if phase_on_entry==ledger.Phase.DRAFT and last.begins_with("take_"):
 		ribbon.show_item(initial_offer[int(last.get_slice("_",1))],true)
@@ -252,6 +254,9 @@ func _draw() -> void:
 		game.Stage.SELECT_FIGHTER: paint_seats(art,middle)
 		game.Stage.TABLE: paint_hand(art,extent,middle)
 
+func _at_graveside_table() -> bool:
+	return game.stage in [game.Stage.SELECT_FIGHTER,game.Stage.TABLE] and game.wager_source == game.Stage.YARD
+
 func paint_room(rail: bool) -> void:
 	if stage.in_nave():
 		stage.scene(self,8.5,.788,.14)
@@ -259,6 +264,8 @@ func paint_room(rail: bool) -> void:
 		return
 	var who := "smuggler" if rail else ("boss" if game.wager_source == game.Stage.BOSS else "guard")
 	if who == "boss" and game.has_finale(): who = game.road.finale
+	if _at_graveside_table() and game.yard and game.yard.people.has(game.yard.active):
+		who = "yard_" + game.yard.people[game.yard.active]
 	stage.scene(self,8.5,.788,.14)
 	preload("res://battle_figure.gd").place(stage,"host",who,Vector2(size.x*.5,size.y*.788),size.y*.748,-1.,0.,false,false,0.,0.)
 
@@ -381,13 +388,14 @@ func paint_seats(a: Etching, c: Vector2) -> void:
 			action_plate(a,at,id,prefs.word(game.members[id].name),step-7)
 			index+=1
 
-func paint_items(a: Etching,c: Vector2,goods: Array,ours := false,sighted := "") -> void:
+func paint_items(a: Etching,c: Vector2,goods: Array,ours := false,sighted: Array = []) -> void:
 	var step := minf(196.,size.x/a.k*.64/maxi(1,goods.size()))
 	for i in goods.size():
 		var key := "take_%d"%i
-		var hot := ours and hovered_slot==key
+		var picked: bool = ours and game.table.first_choices[0]==i
+		var hot := ours and not picked and hovered_slot==key
 		var card := Rect2(c+Vector2((i-goods.size()*.5)*step+8,-71),Vector2(step-16,140))
-		if ours: hit_areas[key] = Rect2(card.position*a.k,card.size*a.k).grow_side(SIDE_TOP,12.*a.k*float(lift.get(key,0.)))
+		if ours and not picked: hit_areas[key] = Rect2(card.position*a.k,card.size*a.k).grow_side(SIDE_TOP,12.*a.k*float(lift.get(key,0.)))
 		var name_: String = goods[i]
 		if ours:
 			hints[key] = prefs.word(name_)+"\n"+Etching.item_hint(name_,prefs)
@@ -398,7 +406,7 @@ func paint_items(a: Etching,c: Vector2,goods: Array,ours := false,sighted := "")
 		var zoom := .965 if down_slot==key else .94+.06*t+.025*hover
 		a.present(card.get_center(),Vector2((c.x-card.get_center().x)*.17*(1.-t),rise+(1.-t)*34.),tilt,zoom,zoom)
 		a.panel(Rect2(card.position+Vector2(1,4),card.size),Color("#0c091362"),9)
-		a.item_plate(card,name_,prefs.word(name_),hot,name_==sighted)
+		a.item_plate(card,name_,prefs.word(name_),hot,picked or name_ in sighted)
 		if ours and t<1.:
 			a.diamond(card.position+Vector2(12+t*(card.size.x-24),5),3,7,Color(GOLD,sin(t*PI)))
 		if hot: a.flourish(card.get_center(),78.,hover)
@@ -436,16 +444,20 @@ func paint_hand(a: Etching,extent: Vector2,c: Vector2) -> void:
 				var watched: String = public_state.observed_pick
 				a.text(c+Vector2(0,53),prefs.word(watched) if not watched.is_empty() else prefs.t("对方已遮住道具","The tray is covered"),640,18,GOLD)
 			else:
-				paint_items(a,c-Vector2(0,15),public_state.opponent_tray,false,public_state.observed_pick)
+				paint_items(a,c-Vector2(0,15),public_state.opponent_tray,false,public_state.observed_picks)
 			action_plate(a,c+Vector2(0,80),"cards",prefs.t("出牌","Play a card"),190)
 		table.Phase.PICK:
 			paint_choices(a,c,public_state,choices)
 		table.Phase.COMPARE:
+			if public_state.targeting == Items.DREAM:
+				paint_dream(a,c,choices)
+				return
 			var left := Rect2(c+Vector2(-125,-78),Vector2(106,150))
 			var right := Rect2(c+Vector2(19,-78),left.size)
 			var progress := settle(0,1)
 			a.present(left.get_center(),Vector2(-38,35)*(1.-progress),-.16*(1.-progress))
-			a.playing_card(left,public_state.selected_card,true,false)
+			a.playing_card(left,public_state.selected_card,true,public_state.playing_joke)
+			if public_state.playing_joke: joke_badge(a,left)
 			a.present(right.get_center(),Vector2(42,-54)*(1.-progress),.21*(1.-progress))
 			if public_state.forecast.is_empty(): a.card_back(right)
 			else: a.playing_card(right,public_state.forecast.card,true,true)
@@ -453,6 +465,11 @@ func paint_hand(a: Etching,extent: Vector2,c: Vector2) -> void:
 			if revealing<1:
 				var p := Vector2(right.position.x+10+revealing*(right.size.x-20),right.position.y+9)
 				a.diamond(p,4,9,Color(GOLD,sin(revealing*PI)))
+			if choices.has("dream"):
+				action_plate(a,c+Vector2(254,55),"dream",prefs.word(choices.dream),194)
+				hints.dream = prefs.word(Items.SHORT[Items.DREAM])
+			elif public_state.dream_used:
+				a.text(c+Vector2(254,55),prefs.t("梦境已换牌","Dream exchanged"),194,17,GOLD)
 			if choices.has("skip"):
 				action_plate(a,c-Vector2(254,0),"skip",prefs.t("跳过  ·  余 %d","Pass  ·  %d left")%public_state.passes[0],194)
 			action_plate(a,c+Vector2(254,0),"compare",prefs.t("接受比较","Reveal cards"),194)
@@ -461,11 +478,47 @@ func paint_hand(a: Etching,extent: Vector2,c: Vector2) -> void:
 			action_plate(a,c-Vector2(130,-10),"accept",prefs.t("接受代价","Accept loss"),218)
 			action_plate(a,c+Vector2(130,10),"die",prefs.t("掷骰申诉","Roll to appeal"),218)
 
+func joke_badge(a: Etching, rect: Rect2) -> void:
+	var w := minf(29.,rect.size.x*.48)
+	var at := rect.get_center()-Vector2(0,rect.size.y*.49)
+	draw_circle(at,w*.55,Etching.DARK)
+	a.medallion(at,w*.55,Etching.GOLD)
+	draw_texture_rect(Gallery.item(Items.JOKE),Rect2(at-Vector2.ONE*w*.5,Vector2.ONE*w),false)
+
+func paint_dream(a: Etching, c: Vector2, choices: Dictionary) -> void:
+	var count := choices.size()-1
+	var columns := ceili(count*.5) if count>10 else count
+	var step := minf(91.,790./columns)
+	var span := Vector2(step-8.,minf(step*1.4,83. if count>10 else 128.))
+	var shelf := size.y/a.k*FELT_Y-46.
+	action_plate(a,Vector2(c.x-301,shelf),"cancel",prefs.t("取消","Cancel"),148)
+	nameplate(a,Vector2(c.x,shelf),prefs.t("选一张暗牌，换下对方的出牌","Pick their replacement face-down"),404)
+	for i in count:
+		var action := "swap_%d"%i
+		var row := 0. if count<=10 else (-47. if i<columns else 47.)
+		var pos := c+Vector2((i%columns-(columns-1)*.5)*step,row)
+		var rect := Rect2(pos-span*.5,span)
+		var hover := float(lift.get(action,0.))
+		hit_areas[action] = Rect2(rect.position*a.k,span*a.k).grow_side(SIDE_TOP,a.k*hover*6.)
+		rect.position.y += 2. if down_slot==action else -6.*hover
+		a.card_back(rect,hovered_slot==action)
+		hints[action] = prefs.t("选择第 %d 张暗牌","Choose hidden card %d") % (i+1)
+
 func paint_choices(a: Etching,c: Vector2,state: Dictionary,choices: Dictionary) -> void:
 	var hand: Array = state.hand
 	# Mirror targeting controls beside the dealer so the user need not scroll
 	# through up to forty keyboard alternatives to commit or cancel a scale.
 	var shelf := size.y/a.k*FELT_Y-46.
+	if choices.has("joke"):
+		action_plate(a,Vector2(c.x-267,shelf),"joke",prefs.word(Items.JOKE),184)
+		hints.joke = prefs.word(Items.SHORT[Items.JOKE])
+	if choices.has("weeping"):
+		action_plate(a,Vector2(c.x+267,shelf),"weeping",prefs.word(Items.WEEPING),184)
+		hints.weeping = prefs.word(Items.SHORT[Items.WEEPING])
+	if state.targeting == Items.JOKE:
+		nameplate(a,Vector2(c.x,shelf),prefs.t("标记一张牌，赢一轮即赢整场","Mark a card to win it all"),363)
+	elif state.targeting == Items.WEEPING:
+		nameplate(a,Vector2(c.x,shelf),prefs.t("选择一张手牌变成梅花 A","Turn a card into the ace of clubs"),363)
 	if choices.has("cancel"):
 		action_plate(a,Vector2(c.x-267,shelf),"cancel",prefs.t("取消","Cancel"),148)
 	if choices.has("flip"):
@@ -512,6 +565,9 @@ func paint_choices(a: Etching,c: Vector2,state: Dictionary,choices: Dictionary) 
 		a.panel(Rect2(rect.position+Vector2(1,4),rect.size),Color("#10091666"),6)
 		if t<.5: a.card_back(rect)
 		else: a.playing_card(rect,face,legal,lit)
+		if state.joke_slot == i:
+			joke_badge(a,rect)
+			hints[slot] = prefs.word(Items.SHORT[Items.JOKE])
 		if changing_slots.has(i): a.flourish(center,dimensions.y*.5,t)
 		if chosen: a.diamond(rect.get_center()+Vector2(0,rect.size.y*.5-4),5,6,Etching.RUBY)
 		a.reset()

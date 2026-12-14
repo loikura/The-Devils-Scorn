@@ -56,6 +56,10 @@ func fight(game, id: String, verdict := "mercy") -> bool:
 		if game.stage != game.Stage.BATTLE: break
 		var opts: Dictionary = game.options()
 		var action := ""
+		if game.rules_version>=19 and game.battle.units[game.leader].hp<=20:
+			if "heal" in opts or "eat" in opts:
+				if not play(game,"heal" if "heal" in opts else "eat"):return false
+				continue
 		if id == "bell_warden" and game.battle.units.boss.hp > (30 if game.leader == "thief" else 20) and "skill3:boss" in opts:
 			if not play(game,"skill3:boss"): return false
 			continue
@@ -113,7 +117,8 @@ func clear_region(game, revisit: bool, share := false) -> bool:
 	if game.chapters.visited.size() == 1:
 		if not arrival(game,"watch"): return false
 		check(not game.advance_at("watch"),"watch is finite")
-	if game.chapters.visited.size() == 2 and not play(game,"wear:%s:%s:止摆销" % [game.leader,game.leader]): return false
+	# The peaceful cemetery route has no mandatory bell guardian or drop.
+	if game.chapters.visited.size() == 2 and (game.rules_version<19 or "止摆销" in game.members[game.leader].items) and not play(game,"wear:%s:%s:止摆销" % [game.leader,game.leader]): return false
 	for id in BLOCKERS:
 		if not arrival(game,id): return false
 		for forbidden in ["rubble","sign","side_gate","slip_past","toll_password","return_bell","fight","wager_1"]:

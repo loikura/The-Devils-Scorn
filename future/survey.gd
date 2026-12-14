@@ -11,6 +11,8 @@ const World=preload("res://future/atlas_world.gd")
 const GOLD=Color("e8c98e")
 const PAPER=Color("fff0d3")
 
+const Burial=preload("res://core/burial.gd")
+var grave=Burial.new(Time.get_ticks_usec())
 var score:=Score.new()
 var view:Control
 var directory:Control
@@ -32,7 +34,7 @@ var near_zoom:=1.
 # Inspection links only. Unlike the chapter gates, these carry no rewards
 # or encounters. Each end specifies its actual walkable landing spot.
 const LINKS={
-	"预葬墓园":[[Vector2(0,-8.03),Places.HALL]],
+	"预葬墓园":[[Vector2(0,-14),Places.HALL]],
 	Places.HALL:[[Vector2(0,-.05),"预葬墓园"]],
 	"借火驿道":[[Vector2(-3.,-6.),"熄火的蒸汽列车"]],
 	"熄火的蒸汽列车":[[Vector2(0,9.1),"借火驿道"]],
@@ -46,6 +48,11 @@ var by_door:=""
 
 func destination()->String:
 	if paused or directory.visible or not is_instance_valid(view) or not LINKS.has(place):return ""
+	if place==Burial.REGION:
+		var door:Vector2=grave.positions["door" if grave.inside else "flat"]
+		if view.at.distance_squared_to(door)<=2.25 and view.paths.clear(view.at,door):
+			return Burial.REGION if grave.inside else Burial.ROOM
+		if grave.inside:return ""
 	for link in LINKS[place]:
 		var spot:Vector2=link[0]
 		if view.at.distance_squared_to(spot)>2.25:continue
@@ -66,6 +73,10 @@ func through()->void:
 	if next.is_empty():return
 	by_door=""
 	threshold.hide()
+	if place==Burial.REGION and next in [Burial.REGION,Burial.ROOM]:
+		grave.inside=not grave.inside
+		rebuild(false,"apartment")
+		return
 	visit(next,true)
 
 
@@ -96,7 +107,10 @@ func members()->Array:
 func rebuild(preserve:bool,source:="")->void:
 	var pose:Dictionary={}
 	var point:=Vector2(0,8)
-	if source==Places.HALL:point=Vector2(0,-6.24)
+	if place==Burial.REGION:
+		point=Vector2(0,16)
+		if source==Places.HALL:point=Vector2(0,-12.4)
+		elif source=="apartment":point=Vector2(0,4.5) if grave.inside else Vector2(-15,-7.4)
 	elif source=="熄火的蒸汽列车":point=Vector2(-3.,-4.25)
 	elif source=="岔路":point=Vector2(0,6.5)
 	elif place=="岔路" and not source.is_empty():
@@ -124,6 +138,9 @@ func rebuild(preserve:bool,source:="")->void:
 	else:
 		var area:=World.new()
 		area.place=place
+		if place==Burial.REGION:
+			area.yard=grave
+			if grave.inside:area.place=Burial.ROOM
 		area.survey=true
 		area.roster=roster.duplicate()
 		area.spawn=point
@@ -143,6 +160,7 @@ func visit(id:String,door:=false)->void:
 	var old_place:=place
 	var changed:=place!=id
 	place=id
+	if changed:grave.inside=false
 	paused=false
 	if changed:rebuild(false,old_place if door else "")
 	toggle_directory(false)
@@ -179,7 +197,7 @@ func refresh()->void:
 	shade.visible=frozen
 	view.process_mode=Node.PROCESS_MODE_DISABLED if frozen else Node.PROCESS_MODE_INHERIT
 	hud.visible=not directory.visible and not hidden_ui
-	site_label.text=place
+	site_label.text=Burial.ROOM if place==Burial.REGION and grave.inside else place
 	role_key.text="%s  C" % Roles.ORIGINS[actors[leader]][0]
 	party_key.text="%d人" % party_size
 	pause_key.text="继续  P" if paused else "暂停  P"

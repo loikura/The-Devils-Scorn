@@ -18,13 +18,17 @@ class AtlasDiagram extends Control:
 	var pins: Dictionary
 	var here: Vector2
 	var highlight := ""
+	var extent:=Vector2(12,10)
+	var geography
+	var route:=PackedVector2Array()
 
 	func point(at: Vector2) -> Vector2:
-		var scale_px := minf((size.x-22.)/24.,(size.y-18.)/20.)
+		var scale_px := minf((size.x-22.)/(2.*extent.x),(size.y-18.)/(2.*extent.y))
 		return size*.5+at*scale_px
 
 	func focus_stop(id: String) -> void:
 		highlight = id
+		if geography:route=geography.route(here,pins[id]) if id in pins else PackedVector2Array()
 		queue_redraw()
 
 	func _gui_input(event: InputEvent) -> void:
@@ -45,10 +49,19 @@ class AtlasDiagram extends Control:
 	func _draw() -> void:
 		draw_rect(Rect2(Vector2.ZERO,size),Color("120f1d"))
 		draw_rect(Rect2(Vector2.ZERO,size),Color("75583e"),false,1.)
-		for x in [-8.,0.,8.]:
-			draw_line(point(Vector2(x,-10)),point(Vector2(x,10)),Color("312a34"),1.)
-		for z in [-7.,0.,7.]:
-			draw_line(point(Vector2(-12,z)),point(Vector2(12,z)),Color("312a34"),1.)
+		for x in [-.667,0.,.667]:
+			draw_line(point(Vector2(x,-1)*extent),point(Vector2(x,1)*extent),Color("312a34"),1.)
+		for z in [-.7,0.,.7]:
+			draw_line(point(Vector2(-1,z)*extent),point(Vector2(1,z)*extent),Color("312a34"),1.)
+		if geography:
+			for r:Rect2 in geography.solids:
+				var area:=Rect2(point(r.position),point(r.end)-point(r.position))
+				draw_rect(area,Color("493648"))
+				if area.get_area()>300.:draw_rect(area,Color("8a6455"),false,1.)
+			var prev:=point(here)
+			for p in route:
+				draw_line(prev,point(p),Color("cca663"),1.6,true)
+				prev=point(p)
 		var index := 0
 		var focus_center := Vector2.ZERO
 		for id in pins:
@@ -111,7 +124,7 @@ func open_page(next: String) -> void:
 		get_tree().paused = true
 		panel.show()
 	if journey:
-		panel.anchor_top = journey.world.anchor_bottom
+		panel.anchor_top = .32 if next=='map' and journey.game.yard and journey.game.stage==journey.game.Stage.ROAD else journey.world.anchor_bottom
 		journey.dock.hide()
 	pane_scroll.scroll_vertical = 0
 	page = next
@@ -203,7 +216,7 @@ func show_atlas_map(header: Label) -> void:
 	var game = journey.game
 	var map = journey.atlas_view
 	header.text = prefs.word(game.chapters.heading())
-	if not is_instance_valid(map):
+	if not is_instance_valid(map) or game.stage == game.Stage.YARD:
 		title(prefs.t("回到探索时可选择目的地。","Choose a destination when exploring."))
 		return
 	if game.stage == game.Stage.FORK: header.text += prefs.t("　·　岔路","    ·    Fork")
@@ -217,7 +230,11 @@ func show_atlas_map(header: Label) -> void:
 	compass.name = "AtlasDiagram"
 	compass.pins = {}
 	compass.here = map.at
-	compass.custom_minimum_size = Vector2(172,104)
+	compass.extent=map.paths.bounds
+	if map.yard:
+		compass.geography=map.paths
+		compass.custom_minimum_size=Vector2(462,378)
+	else:compass.custom_minimum_size = Vector2(172,104)
 	compass.picked.connect(walk_from_map)
 	compass.mouse_exited.connect(compass.focus_stop.bind(""))
 	row.add_child(compass)
@@ -233,6 +250,7 @@ func show_atlas_map(header: Label) -> void:
 		jump.text = "%d　%s" % [compass.pins.size(),map.stops[id]]
 		jump.set_meta("atlas_stop",id)
 		jump.custom_minimum_size = Vector2(100,39)
+		if map.yard:jump.custom_minimum_size.y=36
 		jump.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 		jump.add_theme_font_size_override("font_size",16)
 		if compass.pins.size() == 1: jump.add_theme_color_override("font_color",Color("f5c588"))

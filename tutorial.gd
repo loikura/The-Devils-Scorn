@@ -375,7 +375,7 @@ func route_prompt() -> void:
 			option(prefs.t("翻回旧章","Revisit"),"return_chapter")
 		_:
 			var result: String = prefs.t("你回到了%s，队长怯懦升到 %d。","Back in %s. Leader fear is now %d.")%[prefs.word(road.chapter),sample.members.sheriff.fear] if road.revisited else prefs.t("你进入了第二章「%s」。","You reached chapter two, %s.")%prefs.word(road.chapter)
-			explain(prefs.t("路线完成","Routes complete"),result,prefs.t("旅程从随机章节开始。走完两个普通章节，最后在两个终章中选一个。","Start in a random chapter. After two regular chapters, choose one of two finales."))
+			explain(prefs.t("路线完成","Routes complete"),result,prefs.t("旅程从随机章节开始。走完三或四个普通章节，最后在两个终章中选一个。","Start in a random chapter. After three or four regular chapters, choose one of two finales."))
 
 func doors(expected: String,reason: String) -> void:
 	for row in [["cart_fight","战斗","Fight","attack"],["trade","交易","Trade","trade"],["talk","交流","Talk","talk"],["cart_wager","赌博","Wager","wager"],["road_leave","离开","Leave","escape"]]:
@@ -425,9 +425,9 @@ func table_prompt() -> void:
 		2,6:
 			var first := step==2
 			if first:
-				explain(prefs.t("四选一","Pick one of four"),prefs.t("每小轮先选一件道具。点「黑桃印章」。","Start each round with one item. Choose the Spade Stamp."),prefs.t("普通赌局每人 6 张手牌，最多 3 轮，各有 1 次跳过。练习用固定牌。","Normal wagers deal 6 cards each, with up to 3 rounds and 1 pass each. This deal is prepared."))
+				explain(prefs.t("练习选物","Practice draft"),prefs.t("正式对局每轮四选二。练习先只拿「黑桃印章」。","In play, pick two of four. For practice, take just the Spade Stamp."),prefs.t("普通赌局每人 6 张手牌，最多 3 轮，各有 1 次跳过。练习用固定牌。","Normal wagers deal 6 cards each, with up to 3 rounds and 1 pass each. This deal is prepared."))
 			else:
-				explain(prefs.t("留住了印章","The stamp survived"),prefs.t("第二轮再选一件。拿垫底铜板备用。","Round two. Take the Copper Shim for later."),prefs.t("双方各弃 1 张，没有得分。印章还在，跳过次数用完了。","Each discarded a card. No points. You kept the stamp but spent your pass."))
+				explain(prefs.t("留住了印章","The stamp survived"),prefs.t("练习第二轮也只选一件。拿垫底铜板备用。","Round two. Take the Copper Shim for later."),prefs.t("双方各弃 1 张，没有得分。印章还在，跳过次数用完了。","Each discarded a card. No points. You kept the stamp but spent your pass."))
 			for i in 4:
 				var item: String = duel.trays[0][i]
 				var hint := Etching.item_hint(item,prefs)

@@ -89,6 +89,7 @@ func crossed_blocker(before: float, after: float) -> String:
 	return ""
 
 func stop_name(stop: String) -> String:
+	if stop!="imp" and stop in preload("res://core/burial.gd").ICONS:return preload("res://core/burial.gd").ICONS[stop]
 	if stop == "bell_warden" and creatures and creatures.chapter_guardian != "": return creatures.chapter_guardian
 	if stop == "cabinet" and goods and chapter in Goods.CASES: return Goods.CASES[chapter][0]
 	if chapter != "" and stop == "boss": return "终章门楼" if finale != "" else "章末岔路"

@@ -10,6 +10,7 @@ const EXCLUSIVE := {
 }
 # Cost, target rule, player-facing effect.
 const DATA := {
+	"悲恸":[2,"self","免疫下一次直接攻击，不能叠加"],
 	"此刻归你":[5,"ally","交给同伴一个额外行动回合"],
 	"撤销处分":[1,"penalized","解除一名队友的待宣判、缴械、栽赃和判词"],
 	"全力石击":[2,"foe","末位三倍威力，可能误伤身前同伴"],
@@ -65,6 +66,7 @@ static func use(b, skill: String, target: String) -> void:
 	b.ap -= int(DATA[skill][0])
 	b.journal.append("%s使用%s。" % [actor.name,skill])
 	match skill:
+		"悲恸":actor.grief=true
 		"此刻归你":
 			b.pending_borrow = target
 			b.queue.push_front(target)

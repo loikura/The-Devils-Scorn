@@ -4,12 +4,15 @@ const Curses = preload("res://core/curses.gd")
 const Characters = preload("res://core/characters.gd")
 const Skills = preload("res://core/combat_skills.gd")
 const Finale = preload("res://core/final_gate.gd")
+const Relics = preload("res://core/combat_relics.gd")
+var relics:=Relics.new()
 var finale := ""
 var silenced_opening := false
 var enemy_skills := {}
 var kills_by_party := {}
 var common_uses := [0,0]
 var creature := ""
+var burial_actor:=false
 const Creatures = preload("res://core/road_creatures.gd")
 var contact := ""
 var hit_by_party := false
@@ -198,6 +201,7 @@ func start() -> void:
 			for trinket in equipment:
 				if str(trinket).begins_with("精制·"): unit.reinforced += 1
 			equipment = equipment.map(func(item): return Characters.base_item(item))
+			unit.moan=equipment.count("亡者哀嚎")
 			unit.sleeve = equipment.count("锈迹斑斑的袖剑")
 			unit.silver = equipment.count("镜背银扣")
 			unit.fool = equipment.count("愚者的盾牌")
@@ -283,6 +287,7 @@ func _new_round() -> void:
 			for line in [first, second]:
 				if pos < line.size() and units[line[pos]].priority == priority:
 					queue.append(line[pos])
+	if relics.priority>0: relics.reorder(self)
 
 func _next_actor() -> void:
 	while phase == Phase.ACTIVE:
@@ -310,11 +315,13 @@ func _next_actor() -> void:
 		ap = unit.max_ap
 		if unit.erase("borrowed_ap"): ap -= 1
 		if trial and turn == "boss":
+			relics.begin_attack(self)
 			for id in court_evidence:
 				if units[id].hp > 0:
 					_hit(id,4)
 					journal.append("先判官向%s宣判。" % units[id].name)
 			court_evidence.clear()
+			relics.end_attack(self)
 			if _finished(): return
 		if unit.erase("disarmed"):
 			ap = maxi(0, ap - 2)
@@ -326,7 +333,10 @@ func _next_actor() -> void:
 			journal.append("%s用完了本次行动点。" % unit.name)
 			continue
 		if unit.side == 0: return
+		relics.begin_attack(self)
 		_enemy_turn()
+		relics.end_attack(self)
+		if relics.priority>0: relics.enemy_finished(self)
 
 func party_defeated() -> bool:
 	for id in lines[0]:
@@ -345,6 +355,9 @@ func _finished() -> bool:
 	return true
 
 func _enemy_turn() -> void:
+	if burial_actor:
+		preload("res://core/burial.gd").enemy_turn(self)
+		return
 	if turn=="boss" and creature == "watchman":
 		preload("res://core/fourth_knock.gd").take_turn(self)
 		return
@@ -418,9 +431,10 @@ func _weapon_power() -> int:
 func _stone_damage(rear: bool) -> int:
 	return _weapon_power() * (3 if rear else 1)
 
-func _hit(target: String, damage: int) -> void:
+func _hit(target: String, damage: int, fixed:=false) -> void:
 	var victim: Dictionary = units[target]
 	var attacker: Dictionary = units[turn]
+	if damage>0 and relics.evade(self,target):return
 	if attacker.side == 0 and victim.side == 1 and damage > 0: hit_by_party = true
 	if target != turn and victim.side == attacker.side:
 		if afflicted(target,"嫉妒") or roster.get(target, {}).get("envy_pact", false):
@@ -428,10 +442,10 @@ func _hit(target: String, damage: int) -> void:
 			return
 		damage = floori(damage * 0.5)
 		journal.append("误中%s，友伤减半至 %d。" % [victim.name, damage])
-	if victim.has("bounty") and victim.bounty != turn and victim.side != attacker.side:
+	if not fixed and victim.has("bounty") and victim.bounty != turn and victim.side != attacker.side:
 		damage += 2
 		victim.erase("bounty")
-	var lost := _apply_damage(victim, damage)
+	var lost := _apply_damage(victim, damage, fixed)
 	if modern and lost > 0 and victim.hp == 0 and attacker.side == 0 and target in ["guard","archer"]: kills_by_party["final:"+target] = true
 	if target == wanted:
 		if victim.hp == 0:
@@ -441,10 +455,13 @@ func _hit(target: String, damage: int) -> void:
 			journal.append("%s领赏追击。" % attacker.name)
 			_apply_damage(victim, _weapon_power())
 
-func _apply_damage(victim: Dictionary, damage: int) -> int:
+func _apply_damage(victim: Dictionary, damage: int, fixed:=false) -> int:
+	if damage>0 and victim.erase("grief"):
+		journal.append("悲恸隔开了这次伤害。")
+		return 0
 	if finale==Finale.DREAMER and damage in [1,2]: damage *= 3
-	if afflicted(turn,"暴怒"): damage *= 2
-	if victim.get("wrath",false): damage *= 2
+	if not fixed and afflicted(turn,"暴怒"): damage *= 2
+	if not fixed and victim.get("wrath",false): damage *= 2
 	if mirror and units[turn].side == 1:
 		# Carry fifths of a point across hits so low-power attacks also earn the full 20%.
 		var fifths := damage + int(units[turn].get("mirror_fifths",0))
@@ -505,7 +522,9 @@ func _attack(move: String, target: String) -> void:
 	if user.get("role",turn) == "plague":
 		affected = living(1) + living(0)
 		affected.erase(turn)
+	relics.begin_attack(self)
 	for victim in affected:
+		if relics.evade(self,victim): continue
 		if basic and rules_version >= 14 and user.side == 1 and roster.has(victim) and reach != "all" and affected.size() == 1:
 			if rng.randi_range(0,999) < clampi(roster[victim].fear,0,100):
 				journal.append("%s闪过攻击。" % units[victim].name)
@@ -517,6 +536,7 @@ func _attack(move: String, target: String) -> void:
 		if basic and weapon == "poison" and not (enemy.side == user.side and (roster.get(victim,{}).get("envy_pact",false) or afflicted(victim,"嫉妒"))):
 			if modern: enemy.poison_by_party = user.side == 0
 			enemy.toxin = mini(6, int(enemy.toxin) + (4 if afflicted(turn,"暴怒") else 2))
+	relics.end_attack(self)
 
 func _tactic_options(out: Dictionary) -> void:
 	var enemies := living(1)
@@ -619,6 +639,7 @@ func options() -> Dictionary:
 		_attack_options(out, "basic", WEAPONS[weapon][0] + "普攻", 1, WEAPONS[weapon][1])
 	if weapon == "gun" and user.ammo < 2: out["reload"] = "装填至两发（1 点）"
 	if rules_version >= 15: out.merge(preload("res://core/night_goods.gd").battle_actions(self))
+	if rules_version >= 19: out.merge(relics.actions(self))
 	if modern: out.merge(skill_actions())
 	else: _skill_options(out)
 	out["defend"] = "防御（1 点，获得 %d 护盾）" % defense_gain(user)
@@ -631,6 +652,7 @@ func options() -> Dictionary:
 	if weapon == "shield" and ap >= 2: out["end_turn"] += " · 架盾 +7"
 	if flight == null or flight.may_flee(contact):
 		out["escape"] = "尝试撤离（结束本次行动）" if flight == null else "逃过去（50%%，怯懦 +%d，结束行动）" % flight.fear_cost(roster[turn],contact)
+		if burial_actor and flight:out.escape="撤离（50%%，怯懦 +%d）"%flight.fear_cost(roster[turn],contact)
 		if flight and flight.must_defeat(contact):
 			out.escape = "撤回路边（50%%，怯懦 +%d，仍需击败对方）" % flight.fear_cost(roster[turn],contact)
 	return out
@@ -715,7 +737,9 @@ func choose(action: String) -> bool:
 			unit.supplies -= 1
 			if modern and rules_version >= 12: roster[turn].items.erase("备用止血包")
 			ap -= 1
-		"relic": preload("res://core/night_goods.gd").use_in_battle(self,args[1],args[2])
+		"relic":
+			if args[1] in Relics.DESCRIPTIONS: relics.use(self,args[1],args[2])
+			else: preload("res://core/night_goods.gd").use_in_battle(self,args[1],args[2])
 		"escape":
 			if flight == null and turn != "patient" and not afflicted(turn,"怠惰"): roster[turn].fear = mini(100, int(roster[turn].fear) + 5)
 			ap = 0
@@ -731,6 +755,11 @@ func choose(action: String) -> bool:
 			else:
 				_attack(args[0], args[1])
 	if phase == Phase.ACTIVE and not _finished() and (ap == 0 or unit.hp <= 0):
+		if unit.hp>0:
+			for i in int(unit.get("moan",0)):
+				if rng.randi_range(1,100)<=30:
+					defend(unit)
+					journal.append("亡者哀嚎。自动防御。")
 		_next_actor()
 	return true
 
@@ -766,6 +795,7 @@ func skill_actions() -> Dictionary:
 	for i in names.size():
 		var skill: String = names[i]
 		var info: Array = Skills.DATA[skill]
+		if skill=="悲恸" and units[turn].get("grief",false):continue
 		if skill == "此刻归你" and borrowed_turn: continue
 		if ap < info[0]: continue
 		for target in Skills.targets(self,skill):
@@ -810,6 +840,11 @@ func basic_action(target: String) -> void:
 	after_attack(target)
 
 func play_skill(action: String) -> void:
+	relics.begin_attack(self)
+	_play_skill(action)
+	relics.end_attack(self)
+
+func _play_skill(action: String) -> void:
 	var args := action.split(":")
 	var skill: String = Skills.names(units[turn])[int(args[0].right(1))]
 	var target := args[1]
@@ -899,6 +934,8 @@ func summary() -> String:
 			return "敌阵　%s · %d 血，%s。\n已选阵位　%s" % [identity,enemy_health(26), "会连续进攻" if enraged or gate_fight else "会留力防御", " → ".join(order)]
 		return "敌阵　持盾侍卫（3 点） → 提灯弩手（4 点） → 守门首领·%s（5 点，%d 血）\n提灯弩手存活时每轮开始为首领提供 6 盾。\n装备　%s\n已选阵位　%s" % [foe,enemy_health(54), "、".join(kit), " → ".join(order)]
 	var rows := ["第 %d 轮　%s行动　剩余 %d / %d 点" % [round_no, units[turn].name, ap, units[turn].max_ap]]
+	if relics.future>0: rows.append("未来 · 全队还可闪避 %d 次攻击。"%relics.future)
+	if relics.priority>0: rows.append("main · 敌方再行动 %d 次后恢复交替顺序。"%relics.priority)
 	if trial:
 		rows.append("侧门已闩上。" if court_door else "侧门开着。道具栏可花 2 点闩门，否则先判官倒下时被告会逃走。")
 		rows.append("本轮禁止%s，违令者在宣判时受 4 点伤害。" % decree() if decree() != "" else "判词已撤销，本轮没有禁令。")

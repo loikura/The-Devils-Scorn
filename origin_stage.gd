@@ -92,8 +92,7 @@ func pose() -> void:
 	var ease := entrance*entrance*entrance
 	pawn.position.x = roundf(36.*ease)*pawn.pixel_size
 	pawn.rotation.y = -.08 * ease + .006 * sin(clock*1.07)
-	var step := int(floor(clock*60.))/7%4
-	pawn.texture = Cast.frame(current,3,step)
+	pawn.texture = Cast.walk(current,3,clock*8.65)
 
 func _process(delta: float) -> void:
 	if not pawn or not is_visible_in_tree(): return

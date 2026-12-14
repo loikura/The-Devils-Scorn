@@ -1,7 +1,7 @@
 extends RefCounted
 const Characters = preload("res://core/characters.gd")
 const TICKET := "隔世当票"
-const PRICES := {"锈迹斑斑的袖剑":18,"愚者的盾牌":18,"送葬钩":22,"错印勘误章":14,"隔世当票":8,"干粮":5}
+const PRICES := {"鲜红的舌头":42,"锈迹斑斑的袖剑":18,"愚者的盾牌":18,"送葬钩":22,"错印勘误章":14,"隔世当票":8,"干粮":5}
 var cash := {"pawn":90,"dealer":30}
 var stocks := {"pawn":["愚者的盾牌","送葬钩","错印勘误章",TICKET],"dealer":["锈迹斑斑的袖剑","愚者的盾牌","干粮","错印勘误章"]}
 var closed := {}
