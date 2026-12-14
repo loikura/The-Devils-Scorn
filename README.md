@@ -1,10 +1,28 @@
 # 恶魔的唾弃 · The Devil's Scorn
 
+## 开发归档 · 2026 年 12 月 14 日
+
+本项目已停止开发。主分支保留最后一版「花窗夜」的 Godot 工程，含探索、牌局和战斗。下文保留历次设计与验收记录，早期规则和入口可能与最终试玩包不同。
+
+- **Windows 试玩**　从[发行归档](https://github.com/loikura/The-Devils-Scorn/releases/tag/archive-2026-12-14)下载 `Scorn-Nocturne-Windows.zip` 并完整解压，在可写目录中运行 `Play.cmd`。可直接启动 `墓园试玩.cmd`、`免战巡游.cmd` 或 `首领演武.cmd`。GitHub 自动生成的 Source code 压缩包仅含工程。
+- **恢复工程**　用 Godot 4.7.2 打开 `project.godot`，按 F5 运行。八个职业的像素动作、墓园、闹鬼公寓与探索快捷键参见[花窗夜验收](花窗夜验收.md)。在探索中用 Tab 打开行囊、M 打开地图、Esc 打开菜单。
+- **旧版快照**　下列链接各自对应当时的完整工程。发行归档还收录历代试玩、企划和美术材料。测试使用的个人目录、日志与缓存不随包分发。
+
+| 版本 | 原始工程 | Windows 试玩 |
+| --- | --- | --- |
+| 花窗夜 | [63857d3](https://github.com/loikura/The-Devils-Scorn/tree/63857d3e01a9f36a37fd07ea6c8adae149b1c740) | Scorn-Nocturne-Windows.zip |
+| 守墓夜 | [96dd10e](https://github.com/loikura/The-Devils-Scorn/tree/96dd10ed8e8e1596b31252a1fb4c569042566cf2) | Scorn-Vigil-Windows.zip |
+| 像素巡游 | [6a78d77](https://github.com/loikura/The-Devils-Scorn/tree/6a78d771806d9ef2fed7f19ae16a728ecaf86078) | Scorn-Pixel-Windows.zip |
+| 礼拜堂 | [835fc05](https://github.com/loikura/The-Devils-Scorn/tree/835fc056ad856986cbb49fb4042cabca01e05d3e) | 由工程运行 |
+| 夜行版 | [9a5475f](https://github.com/loikura/The-Devils-Scorn/tree/9a5475fb1d16b37ecf706ea5be4f23a5dfe1bded) | Scorn-Nightfall-Windows.zip |
+
+## 早期项目说明
+
 《恶魔的唾弃》是一款以赌局和回合制战斗为双核心的策略肉鸽。常规路线要在战斗中击败首领。开战前，你可以先设赌削弱敌人，把赢来的送葬钩装进技能道具栏。遇到特定弱点时，一句讥讽也可能让守门人自己让路。
 
 在终点选「整队迎战守门首领」可让当前队伍按阵位迎战。也可以先上牌桌偷首领的钩爪，赢后交给队员，首领会改用备用刀。「胜之不武」仍是候选成就名。
 
-## 当前本地版本 · 像素巡游
+## 历史版本 · 像素巡游
 
 试玩包里双击 **免战巡游.cmd** 打开 34 个地点的独立目录。**Play.cmd** 进入正式规则 18 的随机冒险。主菜单和选人主画面继续使用原插画，右下角人物与章节探索共用像素动画。移动使用 WASD，Shift 奔跑，E 互动，M 地图。
 
