@@ -72,19 +72,20 @@ static func paint(board) -> void:
 			shadow_ring(board, foot, plate_width, acting, eligible, highlight, aura)
 			var shade := FOCUS if acting else (aura if highlight else PAPER)
 			marks[id]=paint_actor(board,id,art_id,foot,Vector2(width,height),side,cell.chief,highlight,frame)
-			var panel := foot + Vector2(0, 28)
+			var panel := foot + Vector2(0, 25)
 			if current.is_empty():
-				caption(board, panel, title, plate_width, 19, shade)
-				diamonds(board, panel+Vector2(0,24), b.position_ap(i,row.size()), b.position_ap(i,row.size()), aura)
-			else:
-				vitals(board, prefs, panel, current, title, plate_width, shade, aura,cell.chief)
-				var states := statuses(prefs,b,id,current)
-				var risk: bool = sweep and side == 0 and not acting and not b.afflicted(id,"嫉妒") and not b.roster.get(id,{}).get("envy_pact",false)
+				caption(board,panel,title,plate_width,18,shade)
+				diamonds(board,panel+Vector2(0,23),b.position_ap(i,row.size()),b.position_ap(i,row.size()),aura)
+				continue
+			var states := statuses(prefs,b,id,current)
+			if side == 0:
+				var risk: bool = sweep and not acting and not b.afflicted(id,"嫉妒") and not b.roster.get(id,{}).get("envy_pact",false)
 				if risk:
 					friendly_fire = true
-					states = prefs.t("友伤风险","Friendly fire") + (" · "+states if states != "" else "")
-				if not states.is_empty():
-					caption(board, foot - Vector2(0, height+11), states, plate_width+6, 15, FOE if risk else FOCUS)
+					caption(board,foot-Vector2(0,height+14),prefs.t("友伤风险","Friendly fire"),plate_width,15,FOE)
+				party_status(board,b,id,i,current,title,states,acting,highlight)
+			else:
+				enemy_status(board,panel,current,title,plate_width,states,cell.chief,highlight)
 	if active:
 		var snap:Dictionary=board.get_parent().get_meta("battle_snapshot",{})
 		snap.poses=marks
@@ -97,48 +98,45 @@ static func commanding(b) -> bool:
 	return not b.mirror and not b.cart_fight and not b.gate_fight and b.creature not in ["imp","toll"]
 
 static func formation_layout(b, rows:Array, size:Vector2) -> Dictionary:
-	# Separate the two blocking lines so losing an escort doesn't drag the
-	# opposing party across the stage. A pulled chief keeps its wider slot.
+	# Frontliners approach the centre from opposite diagonals. A pulled boss
+	# keeps its own wider slot so a swap never hides the next legal target.
 	var cells:={}
 	var field := minf(size.x,size.y*2.38)
-	var base := size.y-89.
-	var rise := minf(maxf(0.,base-145.)*.32,field*.055)
-	for side in 2:
-		var allies := side==0
-		var ranks:Array=rows[side]
-		var big := not allies and commanding(b) and "boss" in ranks
-		var scale_ := 1.80 if big else 1.
-		var unit := minf(field*(.132 if allies else .117),field*.46/(ranks.size()+scale_-.99))
-		var midpoint := size.x*.5+field*(-.243 if allies else .244)
-		if b.creature=="watchman" and allies and ranks.size()==3:
-			# Shoulder room at the west pillar, including a full hit recoil.
-			unit=minf(unit,size.y*.258)
-			midpoint=maxf(midpoint,size.x*.5-size.y*.495)
-		if ranks.size()==1:
-			midpoint=size.x*.5+field*(-.224 if allies else .218)
-			unit=field*.149
-		var dir := -1. if allies else 1.
-		var edge := midpoint-dir*unit*(ranks.size()+scale_-1.)*.5
-		for i in ranks.size():
-			var slot:String=ranks[i]
-			var chief := big and slot=="boss"
-			var width := unit*(scale_ if chief else 1.)
-			var x := edge+dir*width*.5
-			edge+=dir*width
-			var y := base-rise*(ranks.size()-1-i)*.267 if allies else base-rise*(1.-.244*(ranks.size()-1-i))
-			var art := actor_key(b,slot)
-			var escort := art in Figure.RETINUE
-			var factor := .304 if allies or b.mirror else .375
-			if chief: factor=.636 if b.finale!="" or art=="watchman" else .557
-			elif art=="imp": factor=.263
-			elif escort: factor=.249 if slot=="guard" else .211
-			var room := maxf(12.,y-83.)
-			var breadth:=width*(.952 if chief else .86)
-			if escort: breadth=width*(.835 if slot=="guard" else .728)
-			var height:=minf(minf(size.y*factor,room),breadth/Figure.aspect(art))
-			if allies or b.mirror: height=minf(height,field*.131)
-			var plate:=minf(maxf(width-9.,10.),257. if chief else 159.)
-			cells[slot]={"x":x,"y":y,"width":width,"plate":plate,"height":height,"chief":chief}
+	var near_y := size.y-84.
+	var depth := minf(field*.027,size.y*.059)
+	var far_y := near_y-depth*2.47
+	var scale_h := minf(field*.082,size.y*.178)
+	var party:Array=rows[0]
+	var stride := field*.105
+	for i in party.size():
+		var x := size.x*.5-field*(.231-.043*(party.size()-1))-stride*i
+		var y := near_y-depth*(party.size()-1-i)
+		var width := stride*.96
+		var height := scale_h*(1.0+.047*i)
+		cells[party[i]]={"x":x,"y":y,"width":width,"plate":width-5.,"height":height,"chief":false}
+
+	var foes:Array=rows[1]
+	var big := commanding(b) and "boss" in foes
+	var gap := field*.007
+	var normal := field*(.099 if big else .112)
+	var large := field*(.348-.049*(foes.size()-1))
+	var span := normal*foes.size() + gap*(foes.size()-1)
+	if big:span+=large-normal
+	var edge := size.x*.5+field*(.264 if big else .238)-span*.5
+	for i in foes.size():
+		var id:String=foes[i]
+		var chief := big and id=="boss"
+		var width := large if chief else normal
+		var x := edge+width*.5
+		edge+=width+gap
+		var art := actor_key(b,id)
+		var y := far_y if chief else far_y+depth*(.5+.91*(foes.size()-1-i))
+		var height := scale_h*(1.03 if b.mirror else 1.10)
+		if art in Figure.RETINUE:height=scale_h*(1.03 if id=="guard" else .92)
+		if chief:height=y-83.
+		height=minf(height,width*.976/Figure.aspect(art))
+		var plate:=minf(width-4.,212. if chief else 145.)
+		cells[id]={"x":x,"y":y,"width":width,"plate":plate,"height":height,"chief":chief}
 	return cells
 
 static func backdrop(board,size:Vector2,train:bool,frame:Dictionary) -> void:
@@ -216,13 +214,13 @@ static func unit_name(b, id: String, prefs) -> String:
 	if b.creature != "": return prefs.word(b.Creatures.ENEMIES[b.creature][0])
 	return prefs.t("守门首领","Gatekeeper")
 
-static func caption(board, at: Vector2, text: String, span: float, pixels: int, tint: Color, brush := false) -> void:
+static func caption(board, at: Vector2, text: String, span: float, pixels: int, tint: Color, brush := false, align := HORIZONTAL_ALIGNMENT_CENTER) -> void:
 	var font: Font = Gallery.display_font() if brush else ThemeDB.fallback_font
 	var text_size := font.get_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,-1,pixels)
 	if text_size.x > span: pixels = maxi(11,floori(pixels*span/text_size.x))
 	var origin := (at+Vector2(-span*.5, (font.get_ascent(pixels)-font.get_descent(pixels))*.5)).round()
-	board.draw_string_outline(font,origin,text,HORIZONTAL_ALIGNMENT_CENTER,span,pixels,4,Color(.04,.03,.07,.88*tint.a))
-	board.draw_string(font,origin,text,HORIZONTAL_ALIGNMENT_CENTER,span,pixels,tint)
+	board.draw_string_outline(font,origin,text,align,span,pixels,4,Color(.04,.03,.07,.88*tint.a))
+	board.draw_string(font,origin,text,align,span,pixels,tint)
 
 static func jewel(board, at: Vector2, radius: float, color: Color) -> void:
 	var dx := Vector2(radius,0)
@@ -248,26 +246,13 @@ static func sweeps_field(board,b) -> bool:
 	return skill in b.Skills.OFFENSIVE and skill != "全力石击"
 
 static func header(board,b,prefs,size: Vector2,active: bool,sweep: bool,friendly_fire: bool) -> void:
-	var center := Vector2(size.x*.5,32)
-	var text: String = prefs.t("排兵布阵","Formation")
-	if active: text = prefs.t("第 %d 轮","Round %d")%b.round_no
-	var span := minf(size.x*.22,232.)
-	for side in [-1,1]:
-		var tip := center + Vector2(side*span*.41,0)
-		board.draw_line(tip,tip+Vector2(side*span*.6,0),Color("#b79260"),1.,true)
-		jewel(board,tip,4.,BRASS)
-	caption(board,center,text,span*.8,31,FOCUS,true)
-	if not active: return
-	var u: Dictionary = b.units[b.turn]
-	var leader := Vector2(115,27)
-	caption(board,leader,unit_name(b,b.turn,prefs)+prefs.t("  ·  行动","  ·  Acting"),214.,19,FOCUS)
-	diamonds(board,leader+Vector2(0,26),b.ap,u.max_ap,FOCUS)
-	for id in b.queue:
-		var next: Dictionary = b.units[id]
-		if next.hp <= 0: continue
-		var hue := ALLY if next.side == 0 else FOE
-		caption(board,Vector2(size.x-137,28),prefs.t("下一位  ·  ","Next  ·  ")+unit_name(b,id,prefs),243.,17,hue)
-		break
+	var center := Vector2(size.x*.5,41)
+	if not active:
+		caption(board,center,prefs.t("排兵布阵","Formation"),256,30,FOCUS,true)
+		return
+	turn_order(board,b,prefs,center)
+	# The action and the enemy forecast share a single caption line.
+	if board.get_meta("showing_move",false):return
 	var hint := target_hint(board,b,prefs,sweep,friendly_fire)
 	if b.creature=="watchman" and hint=="":
 		# Guard can already be spent in the resolved journal while its
@@ -277,7 +262,80 @@ static func header(board,b,prefs,size: Vector2,active: bool,sweep: bool,friendly
 			for shot in reel.shots:
 				if shot.has("toll"): return
 	if hint == "": hint = hazard(b,prefs)
-	if hint != "": caption(board,center+Vector2(0,33),hint,size.x*.48,16,PAPER)
+	if hint != "":
+		caption(board,center+Vector2(0,48),hint,size.x*.43,16,PAPER)
+
+static func turn_order(board,b,prefs,center:Vector2) -> void:
+	# Read the pending turn list verbatim, including extra turns and changes
+	# of initiative. The next round has not been rolled yet.
+	var order := [b.turn]
+	for id in b.queue:
+		if b.units[id].hp>0:order.append(id)
+	var step := 49.
+	var first := center+Vector2(36.-step*(order.size()-1)*.5,0.)
+	var last := first+Vector2(step*(order.size()-1),0.)
+	var label := first-Vector2(86,0)
+	var left := label-Vector2(61,0)
+	var right := last+Vector2(64,0)
+	board.draw_line(left,right,Color("#c5a471a9"),1.)
+	board.draw_line(left+Vector2(12,4),right-Vector2(12,-4),Color("#b894653b"),1.)
+	for end in [left,right]:jewel(board,end,3.,BRASS)
+	board.draw_rect(Rect2(label-Vector2(44,13),Vector2(88,26)),Color("#16131ecf"))
+	caption(board,label,prefs.t("第 %d 轮","Round %d")%b.round_no,82,21,FOCUS,true)
+	for i in order.size():
+		var id:String=order[i]
+		var ally:bool=b.units[id].side==0
+		var tint := ALLY if ally else FOE
+		var at := first+Vector2(i*step,0)
+		var radius:=23. if i==0 else 18.
+		var key:=Figure.Cast.resolve(actor_key(b,id))
+		turn_portrait(board,at,key,radius,tint,i==0)
+		if i+1<order.size():
+			var p:=at+Vector2(27 if i==0 else 24.5,0)
+			board.draw_polyline(PackedVector2Array([p+Vector2(-2,-4),p+Vector2(2,0),p+Vector2(-2,4)]),BRASS,1.4,true)
+
+static func turn_portrait(board,at:Vector2,key:String,radius:float,tint:Color,acting:bool) -> void:
+	# Clip each actor's own cel to a tiny eight-sided watch face.
+	var page:Texture2D
+	var source:Rect2
+	if Figure.Players.TONES.has(key):
+		page=Figure.Players.frame(key,0,0)
+		source=Rect2(.327,.02,.346,.346)
+	elif key.begins_with("yard_"):
+		page=Figure.Folk.idle(key.trim_prefix("yard_"),0.)
+		# Low, crouching silhouettes occupy the bottom of the full cel.
+		match key:
+			"yard_hound":source=Rect2(.00,.47,.50,.50)
+			"yard_crow":source=Rect2(.00,.21,.56,.56)
+			"yard_ghoul":source=Rect2(.00,.27,.55,.55)
+			"yard_baby":source=Rect2(.13,.26,.64,.64)
+			"yard_digger":source=Rect2(.21,.04,.46,.46)
+			_:source=Rect2(.13,.06,.74,.74)
+	elif key in Figure.RETINUE:
+		page=Gallery.texture("entourage")
+		var cell:Rect2=Figure.CELLS[Figure.RETINUE.find(key)]
+		source=Rect2(cell.position/page.get_size(),cell.size/page.get_size())
+	else:
+		page=Gallery.actor(key)
+		var breadth:=minf(.87,.415/page.get_size().aspect())
+		source=Rect2(.5-breadth*.5,0.,breadth,breadth*page.get_size().aspect())
+	var edge:=PackedVector2Array()
+	var uv:=PackedVector2Array()
+	for i in 8:
+		var vertex:=Vector2.from_angle(TAU*(i+.5)/8.)/cos(PI/8.)
+		edge.append((at+vertex*radius).round())
+		uv.append(source.get_center()+vertex*source.size*.5)
+	board.draw_colored_polygon(edge,Color("#181421"))
+	board.draw_colored_polygon(edge,Color(tint,.27))
+	board.draw_colored_polygon(edge,Color.WHITE,uv,page)
+	edge.append(edge[0])
+	board.draw_polyline(edge,INK,4.,true)
+	board.draw_polyline(edge,FOCUS if acting else tint,2. if acting else 1.,true)
+	if acting:
+		for sign_ in [-1.,1.]:
+			var p:=at+Vector2(0,sign_*(radius+3.))
+			jewel(board,p,4.,FOCUS)
+			jewel(board,p,1.9,INK)
 
 static func target_hint(board,b,prefs,sweep: bool,friendly_fire: bool) -> String:
 	var slot: String = board.hovered_slot
@@ -379,40 +437,85 @@ static func paint_actor(board,slot:String,key:String,foot:Vector2,bounds:Vector2
 	var height:=bounds.y
 	var slack:float=minf(foot.x,board.size.x-foot.x)-height*Figure.aspect(key)*.5
 	recoil*=clampf(slack/42.,.12,.91)
-	var range_px:=minf(bounds.x*.224,57.)
-	var travel:=range_px*(swing-.41*recoil)
+	var travel:=Motion.advance(frame,slot,height,chief,recoil)
 	var offset:=Vector2(facing*travel,-facing*travel*.216-4.*recoil)
 	offset+=Vector2(3.2,1.9)*frame.jump
 	var lean:=facing*(.068*recoil-.063*swing)
-	Figure.place(board.stage,slot,key,foot+offset,height,facing,lean,chief,hovered,recoil,swing)
+	Figure.place(board.stage,slot,key,foot+offset,height,facing,lean,chief,hovered,recoil,swing,frame)
 	var center:=foot+offset-Vector2(0,height*.50)
 	var reach:Vector2={"scavenger":Vector2(.148,.721),"sheriff":Vector2(.146,.685),
 		"thief":Vector2(.171,.695),"smuggler":Vector2(.153,.753),"plague":Vector2(.184,.603),
 		"watchman":Vector2(-.082,.306)}.get(key,Vector2(.156,.611))
+	if frame.get("gesture",{}).get(slot)==2:reach=Vector2(.294,.524)
 	var hand:=foot+offset+Vector2(facing*reach.x,-reach.y)*height
 	return {"center":center,"hand":hand,"height":height,"side":side,"art":key,"foot":foot,"span":bounds.x,"chief":chief}
 
-static func vitals(board,prefs,at: Vector2,unit: Dictionary,title: String,span: float,shade: Color,hue: Color,chief:bool) -> void:
-	if chief:
-		caption(board,at-Vector2(0,2),title,span,24,Color("#ffcc92"))
-		hue=Color("#e64e46")
-	else: caption(board,at,title,span,19,shade)
-	var length := span-12.
-	var corner := at+Vector2(-length*.5,16)
-	board.draw_rect(Rect2(corner-Vector2(1,1),Vector2(length+2,10)),INK)
-	board.draw_rect(Rect2(corner,Vector2(length,8)),Color("#50333d"))
-	var health := length*clampf(float(unit.hp)/unit.max_hp,0,1)
-	if health > 0:
-		board.draw_rect(Rect2(corner,Vector2(health,8)),hue.darkened(.19))
-		board.draw_rect(Rect2(corner,Vector2(health,2)),hue)
-	for i in range(1,4):
-		board.draw_line(corner+Vector2(length*i/4.,0),corner+Vector2(length*i/4.,8),Color("#241a2880"),1.)
-	for k in [0.,length]:
-		var point := corner+Vector2(k,4.)
-		jewel(board,point,5.3,INK)
-		jewel(board,point,3.3,BRASS if unit.guard > 0 else Color("#9b836b"))
-	caption(board,at+Vector2(-span*.16,40),"%d / %d"%[unit.hp,unit.max_hp],span*.58,16,PAPER)
-	caption(board,at+Vector2(span*.30,40),prefs.t("盾 ","Guard ")+str(unit.guard),span*.37,15,SHIELD if unit.guard else Color("#c3b7ad"))
+static func party_status(board,b,id:String,index:int,u:Dictionary,title:String,states:String,acting:bool,highlight:bool) -> void:
+	var p:=Vector2(23,25+index*72)
+	var accent:=FOCUS if acting or highlight else ALLY
+	# A soft wash under the numbers fades out towards the battlefield.
+	var veil:=PackedVector2Array([p+Vector2(-23,-15),p+Vector2(304,-15),p+Vector2(277,47),p+Vector2(-23,47)])
+	var dark:=Color("#100f1ace")
+	var clear:=Color("#100f1a00")
+	board.draw_polygon(veil,PackedColorArray([dark,clear,clear,dark]))
+	if acting:
+		jewel(board,p-Vector2(10,0),5.,FOCUS)
+		jewel(board,p-Vector2(10,0),2.,INK)
+	caption(board,p+Vector2(58,0),title,108,18,FOCUS if acting else PAPER,false,HORIZONTAL_ALIGNMENT_LEFT)
+	var remaining:=0
+	if acting:remaining=b.ap
+	elif id in b.queue:
+		remaining=u.max_ap
+		if u.has("borrowed_ap"):remaining-=1
+		if u.has("disarmed"):remaining-=2
+		if b.round_no==1 and "怠惰" in b.roster[id].get("burdens",[]):remaining-=1
+	caption(board,p+Vector2(131,1),"AP",24,12,accent)
+	for n in u.max_ap:
+		var at:=p+Vector2(153+13*n,1)
+		jewel(board,at,5.4,INK)
+		jewel(board,at,4.6,accent)
+		if n>=remaining:jewel(board,at,3.4,INK)
+	var low:bool=u.hp*4<=u.max_hp
+	var hp_tint:=FOE if low else ALLY
+	caption(board,p+Vector2(17,23),"HP",28,13,hp_tint)
+	caption(board,p+Vector2(72,23),"%d / %d"%[u.hp,u.max_hp],78,17,FOE if low else PAPER)
+	health_bar(board,p+Vector2(3,36),205.,u,hp_tint)
+	if u.guard>0:shield(board,p+Vector2(230,19),u.guard)
+	if not states.is_empty():caption(board,p+Vector2(162,23),states,99,14,FOCUS)
+
+static func enemy_status(board,at:Vector2,u:Dictionary,title:String,span:float,states:String,chief:bool,highlight:bool) -> void:
+	var tint:=FOCUS if highlight else (Color("#ffcf9d") if chief else PAPER)
+	var left:=at-Vector2(span*.5,0)
+	var bar:=span-36.
+	var mid:=left+Vector2(34+bar*.5,0)
+	shield(board,left+Vector2(13,10),u.guard)
+	caption(board,mid,title,bar,21 if chief else 16,tint)
+	health_bar(board,left+Vector2(34,13),bar,u,FOE)
+	caption(board,mid+Vector2(0,28),"%d / %d"%[u.hp,u.max_hp],bar,15,PAPER)
+	if not states.is_empty():caption(board,at+Vector2(0,46),states,span,14,FOCUS)
+
+static func health_bar(board,p:Vector2,length:float,u:Dictionary,tint:Color) -> void:
+	p=p.round()
+	length=roundf(length)
+	board.draw_rect(Rect2(p-Vector2.ONE,Vector2(length+2,7)),INK)
+	board.draw_rect(Rect2(p,Vector2(length,5)),Color("#4b3743"))
+	var hp:=ceilf(length*clampf(float(u.hp)/u.max_hp,0.,1.))
+	if hp>0.:
+		board.draw_rect(Rect2(p,Vector2(hp,5)),tint.darkened(.29))
+		board.draw_rect(Rect2(p,Vector2(hp,1)),tint)
+	for x in [0.,length]:
+		board.draw_line(p+Vector2(x,-2),p+Vector2(x,7),BRASS,1.)
+
+static func shield(board,p:Vector2,amount:int) -> void:
+	var edge:=SHIELD if amount>0 else Color("#aaa09e")
+	var fill:=Color("#275077") if amount>0 else Color("#26202c")
+	var points:=PackedVector2Array([p+Vector2(-13,-12),p+Vector2(0,-16),p+Vector2(13,-12),p+Vector2(11,5),p+Vector2(0,16),p+Vector2(-11,5)])
+	board.draw_colored_polygon(points,fill)
+	board.draw_colored_polygon(PackedVector2Array([points[0],points[1],points[4],points[5]]),Color(edge,.14))
+	points.append(points[0])
+	board.draw_polyline(points,INK,4.,true)
+	board.draw_polyline(points,edge,1.6,true)
+	caption(board,p-Vector2(0,1),str(amount),22,16,PAPER if amount>0 else edge)
 
 static func refresh_beat(board,b) -> void:
 	# World persists when the command dock rebuilds. Keep the playhead there

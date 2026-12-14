@@ -27,9 +27,6 @@ var hidden_ui:=false
 var shade:=Control.new()
 var hud:=Control.new()
 var site_label:Label
-var role_key:Button
-var party_key:Button
-var pause_key:Button
 var near_zoom:=1.
 # Inspection links only. Unlike the chapter gates, these carry no rewards
 # or encounters. Each end specifies its actual walkable landing spot.
@@ -43,7 +40,7 @@ const LINKS={
 	"借火驿":[[Vector2(0,9.),"岔路"]],
 	"耳语酒屋":[[Vector2(0,9.),"岔路"]]
 }
-var threshold:Button
+var threshold:Label
 var by_door:=""
 
 func destination()->String:
@@ -198,9 +195,7 @@ func refresh()->void:
 	view.process_mode=Node.PROCESS_MODE_DISABLED if frozen else Node.PROCESS_MODE_INHERIT
 	hud.visible=not directory.visible and not hidden_ui
 	site_label.text=Burial.ROOM if place==Burial.REGION and grave.inside else place
-	role_key.text="%s  C" % Roles.ORIGINS[actors[leader]][0]
-	party_key.text="%d人" % party_size
-	pause_key.text="继续  P" if paused else "暂停  P"
+	if paused:site_label.text+="   ·   暂停"
 
 func _input(event:InputEvent)->void:
 	if not event is InputEventKey or not event.pressed or event.echo:return
@@ -226,81 +221,26 @@ func _input(event:InputEvent)->void:
 			_:return
 	get_viewport().set_input_as_handled()
 
-func bar(right:bool)->HBoxContainer:
-	var panel:=PanelContainer.new()
-	panel.name="Tools" if right else "MapName"
-	var base:=StyleBoxFlat.new()
-	base.bg_color=Color("111524e4")
-	base.border_color=Color("be9c61")
-	base.border_width_bottom=1
-	base.content_margin_left=7
-	base.content_margin_right=7
-	base.content_margin_top=3
-	base.content_margin_bottom=3
-	panel.add_theme_stylebox_override("panel",base)
-	hud.add_child(panel)
-	panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT if right else Control.PRESET_TOP_LEFT)
-	panel.grow_horizontal=Control.GROW_DIRECTION_BEGIN if right else Control.GROW_DIRECTION_END
-	panel.position=Vector2(18.,16.)
-	if right:
-		panel.resized.connect(align_right.bind(panel))
-		align_right(panel)
-	var line:=HBoxContainer.new()
-	line.add_theme_constant_override("separation",3)
-	panel.add_child(line)
-	# Do not keep the old width after a shorter profession or location.
-	line.minimum_size_changed.connect(panel.reset_size)
-	return line
-
-func align_right(panel:PanelContainer)->void:
-	panel.position=Vector2(hud.size.x-18.-panel.size.x,16.)
-
-func action(line:Control,caption:String,hint:String,callback:Callable)->Button:
-	var b:=Button.new()
-	b.text=caption
-	b.focus_mode=Control.FOCUS_ALL
-	b.flat=true
-	b.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
-	b.tooltip_text=hint
-	b.custom_minimum_size=Vector2(34,31)
-	b.add_theme_font_size_override("font_size",16)
-	b.add_theme_color_override("font_color",GOLD)
-	b.add_theme_color_override("font_focus_color",PAPER)
-	b.add_theme_color_override("font_hover_color",PAPER)
-	for state in ["normal","hover","pressed","focus","hover_pressed"]:
-		var s:=StyleBoxFlat.new()
-		s.bg_color=Color.TRANSPARENT if state=="normal" else Color("64424c")
-		s.content_margin_left=8.
-		s.content_margin_right=8.
-		b.add_theme_stylebox_override(state,s)
-	b.pressed.connect(callback)
-	line.add_child(b)
-	return b
-
 func build_hud()->void:
 	hud.name="Hud"
 	hud.mouse_filter=MOUSE_FILTER_IGNORE
 	add_child(hud)
 	hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	threshold=Button.new()
-	threshold.focus_mode=Control.FOCUS_NONE
+	threshold=Label.new()
+	threshold.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	threshold.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	threshold.add_theme_constant_override("outline_size",5)
 	threshold.custom_minimum_size=Vector2(200,40)
 	threshold.visible=false
 	hud.add_child(threshold)
 	threshold.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM,Control.PRESET_MODE_MINSIZE)
 	threshold.position.y-=19.
-	threshold.pressed.connect(through)
-	var route:=bar(false)
-	action(route,"目录  Esc","打开巡游图录  F1",toggle_directory.bind(true))
-	action(route,"<","上一个地点  PgUp",jump.bind(-1))
 	site_label=Label.new()
-	site_label.add_theme_color_override("font_color",PAPER)
+	site_label.position=Vector2(28,20)
+	site_label.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	site_label.add_theme_color_override("font_color",GOLD)
+	site_label.add_theme_constant_override("outline_size",5)
 	site_label.add_theme_font_override("font",Gallery.display_font())
-	site_label.add_theme_font_size_override("font_size",23)
-	route.add_child(site_label)
-	action(route,">","下一个地点  PgDn",jump.bind(1))
-	var tools:=bar(true)
-	role_key=action(tools,"","切换领队  C",change_role)
-	party_key=action(tools,"","切换队伍人数  1 / 2 / 3",change_party)
-	pause_key=action(tools,"","暂停或继续  P",switch_pause)
-	action(tools,"隐藏  F4","再次按 F4 恢复界面",switch_hud)
+	site_label.add_theme_font_size_override("font_size",22)
+	hud.add_child(site_label)
+

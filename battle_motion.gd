@@ -187,8 +187,17 @@ static func edit(pieces:Array, from_rows:Array) -> Dictionary:
 		at+=.176 if shot.has("toll") else stride
 	return {"shots":pieces,"length":pieces.back().start+.66 if not pieces.is_empty() else 0.,"clock":0.,"fell":fell,"from_rows":from_rows}
 
+## Distances in actor heights. A giant commits its weight over a smaller
+## fraction of its own span than an advancing hero. The target remains
+## fixed even during a formation change or overlapping enemy actions.
+static func advance(frame:Dictionary,slot:String,height:float,chief:bool,recoil:float)->float:
+	var steps:Dictionary=frame.get("steps",{})
+	var stride:=float(steps.get(slot,0.))*minf(height*(.31 if chief else .61),95.)
+	var push:=minf(height*(.052 if chief else .18),27.)*recoil
+	return stride-push
+
 static func pulse(clip:Dictionary) -> Dictionary:
-	var frame := {"source":"","strike":0.,"hurt":{},"jump":0.,"index":0,"focus":0.,"visible":[]}
+	var frame := {"source":"","strike":0.,"hurt":{},"steps":{},"cel":{},"gesture":{},"jump":0.,"index":0,"focus":0.,"visible":[]}
 	if clip.is_empty() or clip.clock>=clip.length: return frame
 	var i:=0
 	for shot in clip.shots:
@@ -200,21 +209,43 @@ static func pulse(clip:Dictionary) -> Dictionary:
 		if shot.style=="silence": continue
 		var ap:int=shot.ap
 		var emphasis:=clampf((ap-2.)/3.,0.,1.)
-		var weight:=sin(clampf(t/.343,0.,1.)*PI)*minf(.26+.205*ap,1.)
+		# One beat, three poses. Hold contact for two frames before
+		# stepping back. All timing follows the journal's existing clock.
+		var support:bool=shot.style in ["heal","ward","reload","feather"]
+		var wind:=smoothstep(0.,.057,t)-smoothstep(.057,.106,t)
+		var drive:=smoothstep(.052,.122,t)-smoothstep(.176,.362,t)
+		var weight:=(drive+wind*.31)*minf(.42+.16*ap,1.)*(.29 if support else 1.)
+		if shot.source!="" and t<.362:
+			var reach:=1. if shot.style in ["twin","hammer","slice","steal"] else .46
+			if support:reach=.12
+			var step:=(drive-wind*.22)*reach*(.78+.22*emphasis)
+			if absf(step)>absf(frame.steps.get(shot.source,0.)):
+				frame.steps[shot.source]=step
+				frame.gesture[shot.source]=4 if support else (1 if t<.086 else (2 if t<.211 else 5))
+				if not support:frame.cel[shot.source]=3 if t<.069 or t>.255 else 1
 		if weight>frame.strike:
 			frame.source=shot.source
-			frame.strike=weight if shot.style not in ["heal","ward","reload"] else weight*.29
+			frame.strike=weight
 			frame.index=i
 		if ap>=3:
 			frame.focus=maxf(frame.focus,sin(clampf(t/.486,0.,1.)*PI)*emphasis)
-		if shot.style in ["heal","ward","miss","reload","feather"]: continue
+		if shot.style=="miss" and shot.title=="闪避" and t<.345:
+			for id in shot.aims:
+				frame.steps[id]=-.34*(smoothstep(.03,.121,t)-smoothstep(.17,.345,t))
+				frame.cel[id]=3
+		if support or shot.style=="miss": continue
 		var hard:=false
 		for id in shot.aims:
 			var info:Dictionary=shot.aims[id]
 			if info.hits==0 and info.loss==0: continue
 			hard=true
-			var k:=clampf((t-.118)/.271,0.,1.)
-			frame.hurt[id]=maxf(frame.hurt.get(id,0.),sin(k*PI)*pow(1.-k,.41)*(1. if info.loss>0 else .22))
+			# Lead with a sharp recoil on actual contact. Sleeve-blade
+			# follow-ups match the extra impacts drawn by battle_ink.
+			for n in mini(3,maxi(1,info.hits)):
+				var age:=t-.118-n*(.055 if ap<=1 else .071)
+				var kick:=smoothstep(0.,.032,age)-smoothstep(.039,.224,age)
+				var force:=(.72+.28*emphasis if info.loss>0 else .22)
+				frame.hurt[id]=maxf(frame.hurt.get(id,0.),kick*force)
 		if hard and ap>=3:
 			var r:=clampf((t-.122)/.141,0.,1.)
 			frame.jump+=sin(r*PI*3.)*pow(1.-r,1.9)*emphasis

@@ -262,6 +262,53 @@ static func brush(c,style:String,hit:Dictionary,u:Vector2,v:Vector2,t:float,r:fl
 			var d:=X.rotated(j*1.57+.313*n+.252)
 			dart(c,origin+d*r*age*.19,origin+d*r*(.33+age*.36),2.1*(1.-age),Color(PAPER,1.-age))
 
+## Motes scatter from the original planted foot, not from the current
+## moving sprite. The takeoff trail never slides back as the actor returns.
+static func footwork(c,shot:Dictionary,source:Dictionary,t:float,mono:bool)->void:
+	if not source.has("foot") or t<.054 or t>=.347:return
+	if shot.style not in ["slice","hammer","twin","steal"]:return
+	var origin:Vector2=source.foot
+	var face:=1. if source.side==0 else -1.
+	var width:=minf(93.,source.height*.50)
+	var age:=(t-.054)/.293
+	var lift:=1.-pow(1.-age,2.1)
+	var alpha:=(1.-age)*smoothstep(0.,.13,age)
+	var heavy:bool=shot.ap>=3
+	var tint:=Color.WHITE if mono else hue(shot.style,source.side==1)
+	for i in (8 if heavy else 4):
+		var drift:=(.19+.32*cos(i*1.71)+.6*lift)*width
+		var p:=origin+Vector2(-face*drift,-sin(age*PI)*width*(.1+.03*(i%4)))
+		var size:=1.+float(i%3)
+		c.draw_rect(Rect2(p.round(),Vector2(size*1.5,size)),Color(tint,.66*alpha))
+	if heavy:
+		for i in 3:
+			var dot_:Vector2=origin-Vector2(face,-face*.216)*width*(lift+.12*i)-Y*i*4.
+			dart(c,dot_,dot_+X*face*width*(.72-.14*i),alpha*1.8,Color(PAPER,.55*alpha))
+
+## The hit flash stays on the floor beneath the victim. Two broken,
+## elliptical waves and falling cinders only accompany an unblocked
+## three-point (or stronger) hit. The numbers stay readable above them.
+static func ground_burst(c,dest:Dictionary,t:float,r:float,tone:Color)->void:
+	var age:=(t-.12)/.367
+	if age<=0. or age>=1.:return
+	var k:=1.-pow(1.-age,2.7)
+	var strength:=pow(1.-age,1.5)
+	var foot:Vector2=dest.center+Y*dest.height*.496
+	var width:=r*(.42+1.48*k)
+	wash(c,foot,Vector2(1.33,.32)*width,Color(tone,.42*strength))
+	for i in 2:
+		var curve:=PackedVector2Array()
+		for j in 16:
+			var angle:=(.16+.79*j/15.+i)*PI
+			curve.append(foot+Vector2(cos(angle),.186*sin(angle))*width)
+		c.draw_polyline(curve,Color(tone.lerp(PAPER,.45),.75*strength),1.+2.*strength,true)
+	for i in 11:
+		var s:=sin(i*6.717+.48)
+		var alt:=(.31+.47*absf(cos(i*2.16)))*r
+		var p:=foot+Vector2(s*width,-alt*4.*age*(1.-age))
+		var unit:=maxf(1.,floor((2.+i%3)*strength))
+		c.draw_rect(Rect2(p.round(),Vector2(unit,unit)),Color(PAPER if i%3 else tone,strength))
+
 static func high_sign(c,shot:Dictionary,source:Dictionary,t:float,mono:bool) -> void:
 	if source.is_empty() or shot.ap<3 or t>.529:return
 	var k:=clampf(t/.529,0.,1.)
@@ -399,6 +446,7 @@ static func effect(c,shot:Dictionary,aim:Dictionary,source:Dictionary,dest:Dicti
 	if aim.hits<=0:return
 	var blocked:bool=aim.loss==0
 	if blocked: shield(c,p,r*.542,face,a)
+	elif shot.ap>=3: ground_burst(c,dest,t,r,tone)
 	var hit_time:=t-.107
 	for n in mini(3,aim.hits):
 		var progress:float=(hit_time-.071*n)/.321
@@ -498,6 +546,7 @@ static func draw(c,clip:Dictionary,state:Dictionary,marks:Dictionary,prefs,mono:
 		var t:float=clip.clock-shot.start
 		var source:Dictionary=marks.get(shot.source,{})
 		if shot.has("toll"): chime(c,shot,source,t)
+		footwork(c,shot,source,t,mono)
 		high_sign(c,shot,source,t,mono)
 		if shot.title!="" and shot.style!="miss" and t<.427: title=shot.title
 		for id in shot.aims:
@@ -513,8 +562,9 @@ static func draw(c,clip:Dictionary,state:Dictionary,marks:Dictionary,prefs,mono:
 		if note[2]>=.121:
 			pop(c,note[1],marks[id],note[2],prefs,mono,note[3],offset)
 			levels[id]=offset+27.
+	c.set_meta("showing_move",title!="")
 	if title!="":
 		var label:String=prefs.word(title)
 		if prefs.language=="en":
 			label={"第四声":"Fourth toll","第四声折返":"Toll reflected","第四声中断":"Toll interrupted"}.get(title,label)
-		word(c,Vector2(c.size.x*.5,99),label,23,Color.WHITE if mono else PAPER,prefs.language!="en")
+		word(c,Vector2(c.size.x*.5,89),label,23,Color.WHITE if mono else PAPER,prefs.language!="en")

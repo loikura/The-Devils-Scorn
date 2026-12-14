@@ -2,6 +2,8 @@ extends RefCounted
 ## One connected burial ground. The two ends of the old cortege road are
 ## marked by matching votive lamps. The rose and the stele share a sun motif.
 const Clay=preload("res://paper_kiln.gd")
+const Thorn=preload("res://future/blackthorn.gd")
+const Lace=preload("res://future/vestry.gd")
 const INK="211c30"
 const ASH="858092"
 const STONE="5e5b73"
@@ -89,19 +91,25 @@ static func chapel(m:Clay,b:Array)->void:
 	m.box(0,1.38,3.71,.213,2.76,.11,FIRE)
 	m.arc(0,2.52,3.71,1.51,1.73,.174,ASH,0.,PI,16)
 	m.shade(0,4.35,5.6,5.,.6,.0,true)
-	# Stained glass is inset in the gable with individual panes and leadwork.
-	m.coin(0,7.,3.51,4.55,4.55,.37,INK,32)
-	for i in 16:
-		var a:=TAU*i/16.
-		var c:String=["c25b53","ec966a","9f425b","f4b866"][i%4]
-		for k in 2:
-			var t:=k*.66+.63
-			var p:=Vector3(1.0,0.,0.).rotated(Vector3.BACK,a)
-			var q:=p.rotated(Vector3.BACK,.353)
-			var center:=Vector3(0,7,3.73)
-			m.quad(center+p*t,center+p*(t+.605),center+q*(t+.605),center+q*t,c if k==0 or i%2==0 else "738db7")
-	m.coin(0,7.,3.75,1.15,1.15,.17,"ffd98a")
-	m.arc(0,7.,3.76,2.09,2.09,.17,ASH,0,TAU,24)
+	Lace.portal(m)
+	Lace.rose(m)
+	for s:float in [-1.,1.]:
+		Lace.ivy(m,4.01*s,7.56,3.133,2.26,.08*s)
+		Lace.ivy(m,5.52*s,3.961,3.194,1.84,.116*s,1)
+		Lace.ivy(m,5.141*s,3.961,3.208,.91,.173*s,3)
+		Lace.ivy(m,2.61*s,8.11,3.875,2.5,.08*s)
+		Lace.ivy(m,4.3*s,7.57,3.149,.94,.27*s,3)
+		Lace.ivy(m,2.916*s,8.27,3.894,1.36,.189*s,1)
+		for k in [-1,1]:
+			var x:float=4.68*s+1.15*k
+			m.box(x,1.96,3.191,.092,3.8,.085,"9f8c97")
+			m.box(x,5.837,3.191,.092,3.5,.085,"9f8c97")
+			for y in [1.,3.42,4.55,7.1]:m.box(x,y,3.11,.47,.153,.378,ASH)
+		for j in 4:
+			var x:float=s*(1.4+.18*j)
+			var h:=.185+.126*sin(j*2.+s)
+			m.drum(x,h*.5,4.087,.141,h,.141,"dba974",.97,6)
+			m.drum(x,h+.09,4.087,.081,.18,.081,"fff3b5",.031,4)
 	m.box(0,13.89,0,.17,2.56,.19,GOLD)
 	m.box(0,14.34,0,1.54,.17,.19,GOLD)
 	m.restore()
@@ -152,8 +160,26 @@ static func house(m:Clay,b:Array,x:float,z:float,flat:bool)->void:
 		for k in [-1,1]:
 			m.box(k*.198,7.54,2.51,.331,1.42,.16,"b95547")
 			m.box(k*.208,7.44,2.62,.591,.14,.173,"51373e",k*.54)
+	for s:float in [-1.,1.]:
+		Lace.ivy(m,w*.472*s,h-.08,2.593,1.513,-s*.159,2)
+		Lace.ivy(m,w*.392*s,h-.075,2.62,.739,s*.254,1)
+		for j in 3:
+			m.box(w*.5*s,1.318,j*.514-.526,.066,1.27,.466,INK)
+			m.box((w*.5+.046)*s,1.318,j*.514-.526,.036,1.143,.398,"5e5f77" if flat else "ed9862")
+		m.box((w*.5+.106)*s,1.205,0,.163,.131,1.689,INK)
+		m.box((w*.5+.106)*s,.645,0,.213,.131,1.71,STONE)
+		if flat:
+			m.box((w*.5+.033)*s,4.89,0,.187,3.16,.244,INK)
+			for j in [-1,1]:
+				m.box((w*.5+.021)*s,4.823,j*1.31,.224,3.3,.35,INK,-.33*j,1.57)
+			Lace.ivy(m,1.32*s,3.26,3.265,1.21,-.143*s)
 	m.box(0,1.41,2.36,1.83,2.81,.24,INK)
 	for i in 6:m.box((i-2.5)*.249,1.32,2.5,.233,2.57,.09,"553545")
+	for h0 in [.31,1.971]:
+		m.box(0,h0,2.581,1.52,.115,.136,"321f34")
+		for dx in [-.572,0.,.572]:m.coin(dx,h0,2.672,.061,.061,.042,GOLD,6)
+	if flat:Lace.hung_wreath(m,0,1.579,2.677,.302)
+	else:m.box(0,1.113,2.607,1.86,.097,.082,"281c2b",.747)
 	m.box(.48,1.12,2.62,.16,.18,.16,GOLD)
 	m.box(0,2.48,2.56,1.38,.25,.071,FIRE)
 	lantern(m,-.94,2.34,2.81)
@@ -165,22 +191,29 @@ static func house(m:Clay,b:Array,x:float,z:float,flat:bool)->void:
 static func yew(m:Clay,x:float,z:float,h:float)->void:
 	m.save(Vector3(x,0,z),h,m.r(-PI,PI),.19*sin(x+z))
 	var p:=Vector3(.42*cos(x),1.94+.68*sin(z),.32*sin(x))
-	m.bar(Vector3.ZERO,p,.42,"2a2333",6,.69)
+	var detailed:=absf(x)<23. and z> -19.
+	if detailed:Thorn.stump(m,p,x-z)
+	else:m.bar(Vector3.ZERO,p,.42,"2a2333",6,.69)
 	for j in 5:
 		var a:=j*2.38
 		var n:=Vector3(cos(a),0,sin(a))
 		var q:=p+n*m.r(.61,1.32)+Vector3.UP*m.r(.64,2.24)
 		var tip:=q+n*m.r(.39,1.25)+Vector3.UP*m.r(.34,1.48)
-		m.bar(p,q,.216,INK,5,.55)
-		m.bar(q,tip,.12,INK,5,.25)
-		m.bar(q,q+Vector3.UP*1.56-n*.28,.074,"332b3d",4,.06)
-		m.bar(tip,tip+Vector3.UP*.82+n*.29,.052,INK,4,.08)
-		m.bar(q,q+n*1.26+Vector3.UP*.23,.061,"332b3d",4,.05)
+		if detailed:Thorn.crown(m,p,q,tip,n,x+z+float(j)*1.311)
+		else:
+			m.bar(p,q,.216,INK,5,.55)
+			m.bar(q,tip,.12,INK,5,.25)
+			m.bar(q,q+Vector3.UP*1.56-n*.28,.074,"332b3d",4,.06)
+			m.bar(tip,tip+Vector3.UP*.82+n*.29,.052,INK,4,.08)
+			m.bar(q,q+n*1.26+Vector3.UP*.23,.061,"332b3d",4,.05)
+		if abs(x)<23. and z>-19. and j%2==0:
+			Lace.twig(m,q+n*.666,n*.431,j)
+			Lace.twig(m,tip,-n*.514,j+2)
 		if j%2==0 and x>-23. and x<23. and z>-19.:
 			var branch:=q.lerp(tip,.76)
 			m.curve(branch,branch+Vector3(.14,-.96,.21),.021,.021,INK,3)
 			m.box(branch.x+.14,branch.y-1.1,branch.z+.21,.153,.337,.048,"b69a7b",.146)
-		m.bar(Vector3(0,.7,0),n*.84,.185,INK,5,.21)
+		if not detailed:m.bar(Vector3(0,.7,0),n*.84,.185,INK,5,.21)
 		if j%2==0:
 			m.box(q.x,q.y-.37,q.z,.105,.74,.039,RUST,.05)
 	m.shade(0,0,3.6,2.6,.51)
@@ -202,10 +235,13 @@ static func grave(m:Clay,b:Array,x:float,z:float)->void:
 		m.box(0,h-.04,.153,.066,.377,.035,"463e51")
 		m.box(0,h,.153,.297,.056,.036,"463e51")
 		for j in 3:m.box(0,.189+j*.102,.159,.48-j*.071,.042,.03,"423b4c")
+		m.arc(0,h,.164,.32,.32,.023,"a49997",0.,PI,7)
+		for s:float in [-1.,1.]:m.box(.335*s,h*.5,.168,.044,h,.042,"9c9698")
 	m.restore()
 	for j in 5:
 		var px:=m.r(-.63,.63)
 		m.box(px,.143,.31,.08,m.r(.19,.56),.075,m.pick(["405354","415549","5d4445"]),m.r(-.67,.78))
+	if int(absf(x*17.+z*7.))%5==1:Lace.hung_wreath(m,0,h*.54+.17,.271,.22)
 	if m.r(0,1)<.33:
 		m.box(.54,.24,.36,.118,.34,.124,"d6b484")
 		m.drum(.54,.51,.36,.134,.219,.122,FIRE,.05,4)
@@ -214,11 +250,12 @@ static func grave(m:Clay,b:Array,x:float,z:float)->void:
 
 static func gate(m:Clay,x:float,z:float,yaw:float,open:bool)->void:
 	m.save(Vector3(x,0,z),1.,yaw)
+	Lace.finial(m)
 	for side in [-1.,1.]:
 		m.box(2.31*side,1.78,0,.72,3.56,.81,STONE)
 		for y in [.3,2.94,3.54]:m.box(2.31*side,y,0,1.01,.18,.99,ASH)
-		m.drum(2.31*side,4.04,0,.94,.93,.94,INK,.04,6)
 		m.save(Vector3(1.93*side,0,0),1.,side*1.02 if open else 0.)
+		Lace.iron(m,side)
 		for j in 7:
 			var h:=2.32+.028*j*j
 			m.box(-side*(j+.5)*.274,h*.5,0,.089,h,.083,INK)
@@ -234,6 +271,11 @@ static func memorial(m:Clay,b:Array)->void:
 	for j in 3:m.box(0,.14+j*.241,0,3.56-.56*j,.28,3.1-j*.48,STONE if j!=1 else ASH)
 	m.box(0,2.09,0,1.76,2.72,.94,INK)
 	m.coin(0,3.42,0,1.76,1.76,.94,INK)
+	for j in 12:
+		m.save(Vector3(0,3.12,.512),1.,0.,j*TAU/12.)
+		Lace.diamond(m,.432,0,0,.142,.052,"f6b863")
+		Lace.diamond(m,.685,0,0,.095,.036,"ab684d")
+		m.restore()
 	m.arc(0,3.12,.491,.56,.56,.04,GOLD,0.,TAU,15)
 	m.coin(0,3.12,.498,.54,.54,.062,FIRE,12)
 	for j in 6:m.box(0,1.18+.178*j,.48,.82+.34*sin(j),.048,.048,GOLD)
@@ -273,6 +315,10 @@ static func market(m:Clay,b:Array)->void:
 		m.box(s*.59,.85,0,.145,.05,2.04,GOLD)
 		m.box(0,.85,s*.97,1.24,.05,.132,GOLD)
 	m.box(0,.58,.97,.17,.17,.17,GOLD)
+	m.box(0,.329,0,.972,.073,1.713,"802e45")
+	m.ball(0,.438,-.653,.776,.142,.417,"d0b294",.0,8)
+	for j in [-1,1]:
+		m.arc(-.662,.548,j*.511,.181,.097,.026,GOLD,0.,TAU,9)
 	m.restore()
 
 static func build(m:Clay,b:Array)->void:
@@ -285,6 +331,7 @@ static func build(m:Clay,b:Array)->void:
 	market(m,b)
 	gate(m,22.58,1,PI*.5,false)
 	gate(m,0,18.,0.,true)
+	Lace.entry_castoffs(m)
 	block(b,23.32,1,1.94,5.5)
 	for s in [-1,1]:
 		block(b,2.31*s,18.5,.8,2.)
@@ -340,6 +387,7 @@ static func build(m:Clay,b:Array)->void:
 			m.drum(p.x+j*.39,.972,p.y,.127,.204,.124,"695148",.01,4)
 		block(b,p.x,p.y,4.,.093)
 	# Clusters of dried red spider lilies, never extending into the walk surface.
+	var plants_begin:=m.vertices.size()
 	for i in 340:
 		var x:=m.r(-23.,23.)
 		var z:=m.r(-16.,17.)
@@ -347,12 +395,41 @@ static func build(m:Clay,b:Array)->void:
 		for j in 4:
 			var c:=m.pick(["524551","775252","535d63","314d4d","455856"])
 			m.box(x+m.r(-.29,.29),.105,z+m.r(-.15,.14),.08,m.r(.19,.422),.066,c,m.r(-.66,.8))
+		if i%2==0:Lace.verge(m,x+.134,z,i)
 		if i%5==0:
 			m.box(x,.17,z,.05,.34,.05,"5a685a")
 			m.ball(x,.37,z,.228,.153,.188,"b12639",0.,5)
 			for petal in [-1,1]:
 				m.box(x+.105*petal,.406,z,.11,.139,.12,"e55649",-.68*petal)
 				m.box(x+.17*petal,.23,z+.12,.135,.18,.12,"982638",-.35*petal)
+	# Only the upper vertices of grasses and flowers bend. Never tag the masonry.
+	# Low broken fern fronds along the road, with violet seed spikes. A
+	# separate stream keeps all existing geometry and reachable sites stable.
+	var botany:=RandomNumberGenerator.new()
+	botany.seed=3721
+	for i in 164:
+		var bank:float=-1. if i%2 else 1.
+		var z:=botany.randf_range(-12.8,16.4)
+		var x:=1.5*sin(z*.39)+bank*botany.randf_range(2.54,5.42)
+		if absf(z-1.-1.2*sin(x*.34))<2. or absf(z+9.5+.83*cos(x*.41))<1.38 or absf(z-11.2+.92*cos(x*.42))<1.24:continue
+		var base:=Vector3(x,.008,z)
+		var tall:=botany.randf_range(.115,.31)
+		for j in 6:
+			var a:=float(i)+j*2.4
+			var span:=Vector3(cos(a),0,sin(a))*tall
+			var blade:=Vector3(-span.z,0,span.x)*.25
+			var k:=base+span*.53+Vector3.UP*tall*.71
+			var tip:=base+span*(1.+.45*sin(a))+Vector3.UP*tall*(1.+.57*cos(a))
+			m.tri(base,k-blade,tip,"243747")
+			m.tri(base,k+blade,tip,"375359" if j%2 else "344658")
+			m.tri(k+blade*.6,k+blade,tip,"667969")
+		if i%4==1:
+			var stem:=base+Vector3(tall*.18,tall*1.98,tall*.28)
+			m.bar(base,stem,.018,"445044",3)
+			for j in 4:
+				var k:=stem+Vector3(.032*cos(j*2.),-.038*j,.035*sin(j*2.))
+				m.tri(k+Vector3.UP*.079,k+Vector3(-.039,0,0),k+Vector3(.042,0,.018),"946b90" if j>0 else "d1b5b5")
+	m.animate(plants_begin,8)
 	# Pale bouquets and scarlet fallen leaves catch the lamplight in the grass.
 	for j in 480:
 		var x:=m.r(-22.6,22.6)

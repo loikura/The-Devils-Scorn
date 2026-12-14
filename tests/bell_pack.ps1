@@ -10,6 +10,8 @@ $probe = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot 'bell_pack.gd')).Pa
 $oldRoaming = $env:APPDATA
 $oldLocal = $env:LOCALAPPDATA
 $cases = @(
+    @{ Name=((-join [char[]](39318,39046,28436,27494))+'.cmd'); Profile='RehearsalProfile'; Mode='rehearsal'; Args=@('--','--rehearse') },
+    @{ Name=((-join [char[]](22675,22253,35797,29609))+'.cmd'); Profile='VigilProfile'; Mode='grave'; Args=@('--','--grave') },
     @{ Name=((-join [char[]](20813,25112,24033,28216))+'.cmd'); Profile='SurveyProfile'; Mode='survey'; Args=@('--','--survey') },
     @{ Name='Play.cmd'; Profile='Profile'; Mode='menu'; Args=@() },
     @{ Name=((-join [char[]](20808,29609,31532,22235,22768))+'.cmd'); Profile='KnockProfile'; Mode='knock'; Args=@('--','--knock') },

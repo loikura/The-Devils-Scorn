@@ -37,6 +37,31 @@ func press(action:String)->bool:
 	await process_frame
 	return true
 
+func key(code:Key)->void:
+	for down in [true,false]:
+		var ev:=InputEventKey.new()
+		ev.keycode=code
+		ev.physical_keycode=code
+		ev.pressed=down
+		root.push_input(ev)
+
+func field(label:String)->void:
+	await process_frame
+	await process_frame
+	check(ui.note.is_visible_in_tree() and not ui.dock.visible,"field only "+label)
+	check(ui.world.size.is_equal_approx(ui.size),"world fills screen "+label)
+	for button in ui.find_children("*","Button",true,false):
+		check(not button.is_visible_in_tree(),"visible button "+button.name+" "+label)
+	for shortcut in [KEY_TAB,KEY_M,KEY_ESCAPE]:
+		key(shortcut)
+		await process_frame
+		var page:String={KEY_TAB:"inventory",KEY_M:"map",KEY_ESCAPE:"menu"}[shortcut]
+		check(paused and ui.panels.page==page and ui.panels.panel.size.y>150.,"drawer "+page+" "+label)
+		if label=="garden" and page=="inventory":await capture("17-pack")
+		key(KEY_ESCAPE)
+		await process_frame
+		check(not paused and ui.note.visible and not ui.dock.visible and ui.panels.page=="","return to field "+label)
+
 func play()->void:
 	if not out.is_empty() and DisplayServer.get_name()!="headless":
 		root.mode=Window.MODE_WINDOWED
@@ -49,6 +74,11 @@ func play()->void:
 	ui=current_scene
 	g=ui.game
 	ui.preview_role("thief")
+	if DisplayServer.get_name()!="headless":
+		for step in 240:
+			if ui.prefs.album.pictures.size()==8:break
+			await process_frame
+		check(ui.prefs.album.pictures.size()==8,"all eight origin portraits")
 	await capture("00-picker")
 	ui.box.get_child(0).commit.pressed.emit()
 	await process_frame
@@ -59,6 +89,7 @@ func play()->void:
 	print("Anchors: ",w.targets)
 	for id in w.targets:
 		check(w.paths.route(w.at,w.targets[id]).size()>0,"route "+id)
+	await field("garden")
 	await capture("01-gate")
 	if not out.is_empty():
 		var times:Array[float]=[]
@@ -77,7 +108,9 @@ func play()->void:
 	for i in 16:w.move(Vector2.ZERO,.06,false)
 	if not await walk("box_0"):return
 	if not await walk("flat"):return
+	await field("flat")
 	await capture("03-interior")
+	check(ui.world.size==ui.size,"flat camera")
 	if not await walk("diary"):return
 	if not await walk("bride"):return
 	if not await press("inquire"):return
@@ -104,6 +137,7 @@ func play()->void:
 	if not await walk("door"):return
 	if not await walk("gate_out"):return
 	check(g.stage==Run.Stage.FORK,"peaceful passage")
+	await field("fork")
 	if not await walk("fork_out"):return
 	if not await press("return_chapter"):return
 	check("box_0" not in ui.atlas_view.targets and g.yard.unlocked,"return state")
@@ -131,7 +165,39 @@ func play()->void:
 	await capture("12-rosace")
 	if not await walk("enter_chapel"):return
 	check(g.stage==Run.Stage.CHAPEL,"chapel entrance")
+	await field("chapel")
 	await capture("09-chapel")
+	if ui.chapel_view.at_gate():
+		key(KEY_E)
+		await process_frame
+		check(paused and ui.panels.page=="invitation","hall gift prompt")
+		key(KEY_ESCAPE)
+		await process_frame
+		check(not paused and not ui.dock.visible,"hall prompt dismissed")
+	if not check(ui.begin_rehearsal(),"three-person rehearsal"):return
+	g=ui.game
+	check(g.stage==Run.Stage.BATTLE and g.battle.lines[0].size()==3,"party of three")
+	if DisplayServer.get_name()!="headless":
+		await create_timer(.72).timeout
+	await capture("13-party")
+	var bar=ui.box.get_child(0)
+	check(bar.get_child_count()>=8,"action bar")
+	bar.get_child(0).pressed.emit()
+	await process_frame
+	await process_frame
+	check(ui.combat_category=="basic","choose basic")
+	await capture("14-target")
+	var targets=ui.box.get_child(0)
+	check(targets.get_child_count()>1,"target choice")
+	if targets.get_child_count()>1:
+		var old=g.history.size()
+		targets.get_child(1).pressed.emit()
+		await process_frame
+		check(g.history.size()==old+1 and ui.combat_category=="","resolve once")
+		if DisplayServer.get_name()!="headless":await create_timer(.087).timeout
+		await capture("15-strike")
+		if DisplayServer.get_name()!="headless":await create_timer(.7).timeout
+		await capture("16-after")
 func run_tests()->void:
 	await play()
 	check(trips==11,"all walks completed")

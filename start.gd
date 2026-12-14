@@ -24,7 +24,7 @@ func open_survey() -> void:
 	queue_free()
 
 func _ready() -> void:
-	if "--grave" in OS.get_cmdline_user_args() and not get_tree().has_meta("grave_started"):
+	if ("--grave" in OS.get_cmdline_user_args() or "--rehearse" in OS.get_cmdline_user_args()) and not get_tree().has_meta("grave_started"):
 		get_tree().set_meta("grave_started",true)
 		hide()
 		get_tree().change_scene_to_packed.call_deferred(JOURNEY)

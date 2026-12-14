@@ -83,7 +83,7 @@ class Walker extends Node3D:
 		key=role
 		name="Paper_"+key
 		set_meta("key",role)
-		metric=Players.height(role)
+		metric=Players.height(role) if Players.TONES.has(role) else 1.
 		ink.shader=skin
 		ink.set_shader_parameter("cell",Vector4(0.,0.,1.,1.))
 		ink.set_shader_parameter("paper_height",2./metric)
@@ -230,14 +230,8 @@ func measure()->void:
 func puppet(id:String):
 	var key:=Cast.resolve(id)
 	var hero:=Players.TONES.has(key)
-	var who=Walker.new(key,pixel_paper()) if hero else Cast.build(id)
+	var who:=Walker.new(key,pixel_paper())
 	model.add_child(who)
-	if not hero:
-		who.ink.shader=Paper
-		who.ink.set_shader_parameter("pixel",pixel)
-		who.ink.set_shader_parameter("drawings",Cast.load_sheet(key))
-		who.view_index=-1
-		who.select_cel(0)
 	var trace:=MeshInstance3D.new()
 	trace.name="CastShadow"
 	trace.mesh=who.sheet.mesh

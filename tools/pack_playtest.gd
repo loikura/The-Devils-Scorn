@@ -6,7 +6,7 @@ const Fixtures := preload("res://review_fixtures.gd")
 func add_runtime_files(folder:String, files:PackedStringArray, nested:bool) -> void:
 	if not DirAccess.dir_exists_absolute(folder): return
 	for filename in DirAccess.get_files_at(folder):
-		if filename.ends_with("_check.gd"):continue
+		if filename.ends_with("_check.gd") or filename=="ink_puppet.gdshader":continue
 		var ext := filename.get_extension().to_lower()
 		if ext in ["gd","gdshader","gdshaderinc","tscn","tres"] or (nested and ext in ["png","jpg","webp","svg","wav","ogg","glb","ttf","otf","json"]):
 			files.append(folder.path_join(filename).trim_prefix("res://"))
@@ -25,7 +25,7 @@ func _initialize() -> void:
 		quit(1)
 		return
 	# Review uses the chapter paintings even when exploration uses live geometry.
-	var files := PackedStringArray(["project.godot","assets/title/vespers.png","assets/night/watchman.png","assets/title/title-brush.ttf","assets/title/OFL.txt"])
+	var files := PackedStringArray(["project.godot","assets/title/vespers.png","assets/title/title-brush.ttf","assets/title/OFL.txt"])
 	for key in preload("res://night_score.gd").TRACK.values():
 		files.append("assets/sound/"+key+".wav")
 	var small_art: Array = Gallery.GOODS.values()
@@ -40,7 +40,7 @@ func _initialize() -> void:
 		if name_=="lettering.ttf" or (name_.get_extension()=="png" and name_.begins_with("ui_")):
 			files.append("assets/night/"+name_)
 	for name_ in DirAccess.get_files_at("res://assets/soft"):
-		if name_.get_extension()=="png" and name_!="zack.png":
+		if name_.get_extension()=="png" and name_.begins_with("origin_"):
 			files.append("assets/soft/"+name_)
 	for folder in ["res://","res://core/"]: add_runtime_files(folder,files,false)
 	for folder in ["res://future/","res://assets/future/"]: add_runtime_files(folder,files,true)

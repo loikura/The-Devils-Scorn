@@ -6,6 +6,7 @@ uniform float aspect;
 uniform vec2 texel;
 uniform vec4 rim : source_color;
 uniform bool chief;
+uniform bool gravedigger;
 uniform bool lampbearer;
 uniform bool flip;
 uniform bool mono;
@@ -21,6 +22,7 @@ uniform float clock_offset;
 uniform float bank;
 uniform float hurt;
 uniform float strike;
+uniform float arrival=1.;
 varying float tide;
 varying float glow;
 void vertex(){
@@ -55,6 +57,9 @@ void fragment(){
 	if(native_pixels){
 		vec2 dot_uv=(floor(st/texel)+.5)*texel;
 		art=textureLod(drawing,dot_uv,0.);
+		vec2 rim_step=vec2(gravedigger?.0065:.012);
+		key=1.-step(.41,textureLod(drawing,dot_uv-rim_step,0.).a);
+		pale=1.-step(.41,textureLod(drawing,dot_uv+vec2(rim_step.x,-rim_step.y),0.).a);
 	}else{
 		// A single brush pixel across all scales. Neighbour silhouettes
 		// pick out folds facing the light without outlining every detail.
@@ -66,6 +71,18 @@ void fragment(){
 	float top=1.-smoothstep(.13,.96,st.y);
 	vec3 color=art.rgb*(.96+.145*top);
 	vec3 gold=rim.rgb;
+	if(native_pixels){
+		color*=mix(vec3(.80,.81,.95),vec3(1.,1.,1.),.46+.54*top);
+		color+=pale*vec3(.068,.142,.218)*top;
+		if(gravedigger){
+			vec2 flame=vec2(.46,.76)+vec2(.03*tide,.009*tide);
+			float warm=1.-smoothstep(.02,.34,length(st-flame));
+			float coal=1.-smoothstep(.0,.066,length(st-vec2(.381,.282)));
+			color*=mix(vec3(.77,.83,.96),vec3(1.13,1.04,.87),warm);
+			color+=vec3(.36,.142,.018)*warm*warm*(.87+.13*cos(TIME*8.));
+			color+=vec3(.74,.067,.013)*coal*(.84+.16*tide);
+		}
+	}
 	if(echo) color=mix(color,vec3(.84,.28,.28)*dot(color,vec3(.28,.5,.22)),.57);
 	if(chief) color+=gold*top*(.027+.012*tide);
 	if(chapel){
@@ -88,6 +105,15 @@ void fragment(){
 	float edge=key*(.14+.23*top);
 	float touch=hovered?.137:0.;
 	color=mix(color,gold,clamp(edge+touch+strike*.082,0.,.82));
+	if(chief && arrival<1.){
+		// Warm rim appears first, then a sloping break in the shadow
+		// travels from the head down to the ground.
+		float wave=1.68*arrival-.31-st.y-.15*(st.x-.5);
+		float lit=smoothstep(-.23,.23,wave);
+		float crest=1.-smoothstep(.0,.18,abs(wave));
+		color=mix(vec3(.012,.009,.031)+color*.13+gold*(key+pale)*.22,color,lit);
+		color+=gold*crest*(.07+.22*key);
+	}
 	color=mix(color,vec3(1.,.83,.77),hurt*.49);
 	if(mono){
 		float l=dot(color,vec3(.299,.587,.114));

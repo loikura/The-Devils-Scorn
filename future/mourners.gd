@@ -16,6 +16,9 @@ const PALETTE := {
 }
 static var frames:Dictionary={}
 static var ratios:Dictionary={}
+const Paper=preload("res://future/pixel_cast.gd").Paper
+const SOURCES:=["res://future/mourners.gd","res://future/guest_faces.gd","res://future/pose_ink.gd","res://future/vesper_folk.gd"]
+static var sheets:=Paper.new("guests",SOURCES)
 
 static func idle(id:String, seconds:float)->Texture2D:
 	var index:=IDS.find(id)
@@ -23,8 +26,8 @@ static func idle(id:String, seconds:float)->Texture2D:
 	var frame:=posmod(floori(seconds*60.0/BEATS[index]),12)
 	var key:=12*index+frame
 	if not frames.has(key):
-		var pen:=new()
-		var page:=pen.illustrate(id,frame)
+		var page:=sheets.unpack(id,frame)
+		if page==null:page=new().illustrate(id,frame)
 		frames[key]=ImageTexture.create_from_image(page)
 		if frame==0:ratios[id]=float(page.get_used_rect().size.y)/page.get_height()
 	return frames[key]
@@ -113,6 +116,8 @@ func boots(x:int,y:int,near:bool)->void:
 	dot("y" if near else "b",x-2,y-4,2,2)
 
 func illustrate(id:String,step:int)->Image:
+	if id in ["bride","widow","lost","imp"]:
+		return preload("res://future/guest_faces.gd").new().frame(id,step)
 	im=Image.create(85,85,false,Image.FORMAT_RGBA8)
 	for k in PALETTE:ink[k]=Color(PALETTE[k])
 	tick=step
@@ -131,77 +136,10 @@ func illustrate(id:String,step:int)->Image:
 		for shift in [-85,-1,1,85]:
 			if bytes[p+4*shift]==0:im.set_pixel((i+shift)%85,(i+shift)/85,outline)
 	im.resize(255,255,Image.INTERPOLATE_NEAREST)
+	if id=="digger":engrave()
 	var square:=Image.create(256,256,false,Image.FORMAT_RGBA8)
 	square.blit_rect(im,Rect2i(0,0,255,255),Vector2i(0,1))
 	return square
-
-# A scavenged bell and a coin which catches the child's gaze.
-func _imp()->void:
-	seam("v",[43,61,33,69,35,78],6)
-	seam("m",[50,61,49,70,54,78],7)
-	dot("s",46,67,4,4)
-	dot("p",47,68,2)
-	for y in [74,76]:
-		stroke("a",[32,y,37,y-1])
-		stroke("p",[49,y,55,y-1])
-	boots(34,82,false)
-	boots(54,83,true)
-	offset(0,lift)
-	shape("r",[51,39,64,44,72,42,66,51,79,55+echo,71,57+echo,60,55,63,61+echo,53,55])
-	shape("s",[55,42,65,48,72,47,68,52,75,56+echo,63,52])
-	shape("d",[37,41,54,37,59,59,63,66,54,62,53,68,43,65,35,68,36,63,30,66])
-	shape("m",[37,44,50,42,55,60,48,65,45,55,42,64,34,62])
-	shape("b",[36,46,42,47,39,60,33,63])
-	for y in [49,55]:dot("y",41,y,2,2)
-	# Far hand presents a little pearl.
-	var y:=37+wind*2
-	seam("m",[36,45,28,51,21,y+5],5)
-	stroke("a",[27,51,21,y+6])
-	el("z",20,y+3,4,3)
-	dot("a",16,y+1,7,2)
-	el("o",20,y-2,3,3)
-	el("y",19,y-3,2,2)
-	dot("w",18,y-4,2,2)
-	stroke("i",[35,39,52,56],5)
-	stroke("p",[35,39,52,56],3)
-	shape("l",[48,52,62,52,65,59,63,67,54,70,45,66,44,60])
-	shape("a",[47,55,62,53,62,66,51,69,45,64])
-	shape("p",[47,54,58,56,49,65,46,63])
-	for x in [50,55,59]:
-		el("w",x,54,2,2)
-	stroke("r",[46,55,51,57,59,57,65,55],2)
-	dot("s",58,57,3,5)
-	seam("m",[52,44,58,48,56,52],5)
-	dot("a",53,50,5,3)
-	shape("r",[29,37,51,32,60,38,58,46,46,45,35,48,30,45])
-	stroke("s",[31,39,34,43,41,45,57,39],3)
-	stroke("t",[31,38,39,42,48,39])
-	offset(-look,lift+look)
-	shape("i",[26,34,24,23,32,15,49,15,61,26,59,40,54,37,49,42,42,39,34,42])
-	shape("m",[28,26,35,20,47,21,49,31,44,37,35,39,28,35])
-	shape("z",[27,27,32,22,43,22,45,32,37,38,30,36])
-	shape("b",[46,28,60,27,48,34])
-	stroke("m",[48,30,55,29])
-	for x in [29,39]:
-		el("i",x,29,3,4)
-		if blink:dot("z",x-3,25,7,4);dot("z",x-3,30,7,4)
-		else:
-			el("y",x-1,30,2,3)
-			dot("o",x-2,29,2,3)
-			dot("w",x-1,28,2,2)
-	stroke("i",[31,34,35,35,39,33])
-	dot("p",35,35,2)
-	shape("d",[23,26,27,17,51,16,56,28,47,26,51,31,40,23,36,29,33,24,28,25,23,32])
-	stroke("v",[28,22,34,19,39,25,39,19,49,25],2)
-	shape("b",[22,25,30,13,45,9,61,16,68,23,69,32,75+echo,38,65,34,57,32,50,22,41,17,36,20,28,19])
-	shape("o",[22,23,32,12,43,10,58,15,64,23,58,22,56,28,47,19,41,17,34,19,28,18])
-	stroke("y",[22,24,31,14,43,10,50,12])
-	shape("m",[51,14,58,17,54,23,48,17])
-	seam("v",[31,16,25,11,26,8,30,5,33,6],3)
-	seam("v",[49,20,58,16,61,10,59,7,54,5,51,8],4)
-	stroke("m",[50,19,57,15,59,10,57,6,53,6])
-	for x in [54,57]:stroke("b",[x,16,x+2,19])
-	medal(74+echo,40)
 
 # The lead hangs slack while one ear tracks a noise.
 func _hound()->void:
@@ -345,186 +283,6 @@ func _ghoul()->void:
 		dot("y",21,48,3,2)
 	shape("d",[15,41,17,37,28,34,39,39,36,46,43,50,33,49,28,42,22,44,23,39])
 	stroke("m",[18,38,27,36,35,40])
-
-# The lost dead man turns a creased map over and over. His own mark is on
-# the back, just out of his line of sight.
-func _lost()->void:
-	seam("d",[39,51,37,63,28,77],7)
-	seam("v",[47,52,54,65,50,79],8)
-	stroke("m",[45,54,52,65,49,75],3)
-	dot("z",46,74,8,3)
-	dot("b",26,73,8,2)
-	boots(27,82,false)
-	boots(51,83,true)
-	offset(0,lift)
-	shape("e",[30,34,46,28,55,32,56,51,70+echo,64,58,63,60,68,45,61,37,59,28,66,32,53,25,42])
-	shape("h",[39,34,51,31,52,47,62+echo,62,47,54,41,56])
-	shape("g",[36,35,47,32,40,44,39,54,30,60])
-	shape("a",[31,31,40,35,33,49,29,45])
-	shape("r",[33,34,39,35,35,37,34,46,31,43])
-	stroke("m",[30,51,40,54,48,60,54,60])
-	dot("y",44,54,2,2)
-	dot("p",46,56,2)
-	shape("g",[45,33,47,38,53,36,50,44,38,48])
-	shape("m",[22,27,29,19,47,21,49,31,40,36,36,41,30,38,27,33])
-	offset(-look,lift+2*look)
-	shape("h",[28,17,44,16,47,24,41,30,35,34,27,31,22,26])
-	shape("c",[24,20,38,18,37,23,33,27,33,32,24,29])
-	el("e",28,24,4,3)
-	dot("L",26,24,2,2)
-	dot("e",22,23,2,3)
-	stroke("u",[24,28,30,30,33,28])
-	for j in 3:dot("i",25+3*j,28+j%2,1,3)
-	shape("m",[34,19,47,21,49,25,46,32,43,30,40,36,36,34,38,26,34,30])
-	stroke("z",[41,22,40,30,38,31])
-	# Moth-eaten, overlarge travelling hat.
-	shape("i",[14,22,23,16,22,6,35,3,42,7,44,13,55,15,53,19,41,22,31,20,24,23])
-	shape("v",[17,20,25,16,23,7,34,5,40,8,44,15,50,16,44,18,33,17])
-	shape("m",[23,7,34,5,27,9,29,16,24,14])
-	stroke("b",[24,14,34,14,42,12],3)
-	stroke("z",[17,21,27,17,32,17])
-	dot("y",37,12,3,2)
-	medal(43,15)
-	# Paper creases and a crimson route, carried up to the chin.
-	var yy:=wind*2
-	offset(-look,lift+yy)
-	shape("b",[6,34,15,37,22,35,34,41,29,58,20,53,14,56,10,51])
-	shape("p",[6,33,15,36,22,34,34,40,29,56,20,51,14,54,10,50])
-	shape("a",[15,36,22,34,20,51,14,54])
-	stroke("w",[7,35,12,49])
-	stroke("b",[16,37,16,42,14,50])
-	stroke("r",[11,40,14,43,19,40,25,46])
-	stroke("r",[22,47,26,43])
-	stroke("o",[23,39,28,41])
-	dot("b",16,47,3)
-	dot("g",9,45,4,4)
-	dot("c",9,45,3,2)
-	offset(0,lift)
-	seam("h",[51,35,49,49,35,47+yy],7)
-	stroke("g",[50,34,48,47,35,45+yy],3)
-	stroke("e",[43,42+yy,42,49+yy],3)
-	dot("o",42,45+yy,2,2)
-	el("g",32,46+yy,4,3)
-	dot("c",29,44+yy,5,2)
-
-# Thread runs from her mouth to the needle. A tiny tremor pulls it taut.
-func _widow()->void:
-	shape("d",[37,36,54,35,58,53,69,72,65,79,56,81,40,83,26,82,19,79,26,65])
-	shape("v",[37,44,49,40,44,60,47,70,40,80,31,81,30,78,24,79])
-	shape("m",[40,42,50,46,43,68,37,76,34,74])
-	shape("u",[53,43,59,55,61,70,66,76,57,78,49,75,54,66])
-	for j in 5:
-		stroke("z",[26+j*7,77-j%2*2,32+j*7,78-j%2*2])
-		dot("a",28+j*7,76,2)
-	dot("v",29,82,19,2)
-	# A large bun held by funerary pins.
-	offset(0,lift)
-	el("v",56,18,10,10)
-	el("z",56,17,8,8)
-	el("m",57,16,5,6)
-	stroke("a",[50,14,54,11,59,13])
-	stroke("b",[49,25,70,9],2)
-	medal(69,9)
-	shape("r",[42,26,55,24,61,28,68,43,66,61,59,53,57,60,49,50,29,48,22,37])
-	shape("s",[45,28,57,30,62,35,62,43,53,39,43,46,30,43])
-	shape("l",[61,39,64,42,66,54,60,49,57,55,49,49])
-	for i in 4:stroke("o",[56+i*2,32+i,58+i*2,38+i])
-	stroke("i",[53,41,55,52,46,63],7)
-	stroke("v",[53,41,55,52,46,63],5)
-	stroke("b",[52,42,53,53,48,59],2)
-	dot("p",44,59,6,5)
-	stroke("a",[43,60,40,54,40,48],2)
-	stroke("a",[46,58,45,53],2)
-	offset(-look,lift+look)
-	shape("z",[25,18,35,10,46,15,48,22,40,35,34,38,25,34,23,29,19,28])
-	shape("p",[25,17,34,13,43,21,37,31,31,36,24,31,23,28,19,28])
-	stroke("m",[22,29,31,31,36,29],2)
-	for i in 4:stroke("r",[24+3*i,28+i%2,25+3*i,32+i%2])
-	dot("v",24,23,3,3)
-	stroke("i",[30,23,38,22],2)
-	if not blink:
-		el("v",33,25,3,2)
-		dot("y",32,24,2,2)
-	stroke("z",[29,28,34,28])
-	shape("m",[20,21,21,14,31,8,40,7,51,14,53,25,49,31,47,39,40,32,41,23,36,15,23,25])
-	shape("a",[20,20,23,14,34,8,44,11,50,18,46,23,39,14,32,15,27,20])
-	stroke("p",[23,16,32,11,37,11])
-	stroke("z",[43,19,45,24,43,30,46,34],2)
-	stroke("a",[49,19,48,29,54+echo,37])
-	rose(48,18)
-	# She signs with one hand and makes a long stitch with the other.
-	offset(0,lift)
-	var x:=15+wind*2
-	var y:=47+echo
-	seam("v",[32,41,26,56,x+1,y+3],6)
-	stroke("m",[28,48,25,53,x+2,y+1],2)
-	dot("a",x-3,y-3,7,7)
-	dot("p",x-3,y-4,3,6)
-	stroke("p",[x,y-2,x-4,y-8,x-4,y-10],2)
-	stroke("p",[x+1,y,x+4,y-4],2)
-	stroke("q",[x-1,y-8,x+2,y+3])
-	stroke("t",[x-1,y-8,22,41+wind*2,29-look,31+look])
-	medal(41,43)
-
-# Her bouquet is the only part of the gown with any colour left.
-func _bride()->void:
-	var trail:=echo*2
-	shape("j",[36,28,55,15,60,32,58,41,69+wind,49,64+trail,50,67+wind,58,77+wind,65,67+trail,63,65+trail,68,51,59])
-	shape("n",[46,19,53,17,58,32,55,42,62+wind,48,60+trail,54,69+wind,60,65+wind,60,51,52])
-	stroke("q",[56,21,58,31,57,40,66+wind,48])
-	for j in 3:dot("q",64+wind+3*j,56+j*3,2,2)
-	shape("k",[38,35,49,34,49,47,57,54,61,68,74,79,60,81,46,83,30,84,17,79,22,66,31,53])
-	shape("n",[40,46,52,44,53,50,64,70,72,77,60,77,52,71,54,79,35,81,21,77,26,66])
-	shape("q",[37,47,46,46,39,69,48,77,32,77,33,72,22,74,30,54])
-	shape("w",[37,48,33,62,30,62,30,67,25,70])
-	shape("q",[49,49,59,65,54,62,66,75,55,73,50,62])
-	shape("k",[43,50,46,65,43,61,45,71,42,67])
-	stroke("a",[21,76,28,79,34,79,41,80,50,77])
-	for i in 6:dot("p",23+i*5,77+roundi(2.*sin(i*.63)),2,2)
-	dot("n",37,82,7,2)
-	offset(0,lift)
-	shape("j",[30,16,49,10,56,20,53,31,60+wind,47,53,43,50,49,35,35,27,36])
-	stroke("m",[50,20,49,31,54+echo,39,56+wind,38])
-	shape("k",[34,30,45,29,51,35,46,44,52,48,45,51,34,47,35,42,30,36])
-	shape("q",[34,32,47,32,42,44,39,48,32,39])
-	dot("r",36,43,10,3)
-	stroke("s",[42,45,46+wind,55,53+echo,60],2)
-	# Single bowed face, in profile.
-	offset(-look,lift+look)
-	shape("a",[25,16,34,9,46,15,46,24,41,29,41,33,36,34,34,30,28,29,24,24])
-	shape("w",[25,18,36,14,39,18,35,26,30,29,25,24])
-	dot("x",26,24,3,1)
-	stroke("v",[26,20,30,21,34,19],2)
-	if not blink:
-		dot("j",29,21,3,3)
-		dot("g",29,23,2)
-		dot("w",30,21)
-	dot("m",26,26,2)
-	shape("v",[22,17,27,9,40,7,51,17,49,27,44,29,46,35,39,32,36,24,35,16,30,19,31,15,23,21])
-	shape("m",[23,15,28,11,37,10,33,15,28,15,24,19])
-	stroke("z",[38,16,39,27,43,31],2)
-	shape("n",[20,16,27,8,41,5,51,10,56,19,55+wind,35,61+echo,48,51+echo,40,46,30,45,18,36,13])
-	shape("q",[21,14,30,7,41,6,48,10,54,19,52,32,46,16,40,13])
-	stroke("w",[24,13,36,7,43,7,49,12])
-	for i in [0,1,2,3]:
-		dot("w",47+i,24+i*4,2,2)
-	rose(39,12)
-	rose(46,17)
-	stroke("p",[40,27,38,31,33,33])
-	medal(35,35)
-	offset(0,lift)
-	seam("n",[48,35,49,43,31,45+wind],5)
-	stroke("q",[47,36,48,42,33,44+wind],3)
-	# Bouquet, ribbons and hands
-	offset(0,lift+wind)
-	stroke("e",[24,39,34,52],3)
-	stroke("r",[30,45,29,53,24+echo,57],2)
-	stroke("g",[22,40,18,33,29,39,30,31],3)
-	rose(27,35)
-	rose(20,39)
-	rose(29,41)
-	dot("a",29,44,5,4)
-	dot("w",27,44,5,2)
 
 # A reflection that has slipped away from its owner.
 func _shade()->void:
@@ -707,3 +465,106 @@ func _digger()->void:
 	stroke("o",[33,59,39,55,45,59])
 	dot("y",34,70,9)
 	dot("o",38,73,3,2)
+
+# The gravedigger fills four character heights in battle. Hand-place fine
+# metal edges and folds after the broad shapes, following each joint.
+func engrave()->void:
+	offset(0,lift*3)
+	# Embroidered lining and a broken funeral sash.
+	shape("i",[159,151,178,159,185,187,210,209+echo,175,201,159,185])
+	shape("h",[163,151,170,157,182,185,197,201+echo,176,194])
+	stroke("o",[150,156,157,179,170,198,186,205,202,206+echo],2)
+	stroke("y",[158,179,165,191,173,197])
+	stroke("g",[171,155,182,175,194,186,205,189+echo],2)
+	stroke("s",[184,144,197,173,218,183+echo*3],3)
+	stroke("t",[194,164,200,172,208,176])
+	for i in 4:
+		var a:=160+i*8
+		var b:=183+i*6
+		stroke("o",[a,b,a+4,b+5,a+1,b+7,a-3,b+2,a,b])
+	# Torn epaulette and brass nails.
+	shape("i",[130,98,148,85,172,87,194,100,205,117,189,111,192,127,180,118,166,115,158,121])
+	shape("h",[135,97,150,87,169,88,187,97,199,112,183,105,187,118,165,110,150,112])
+	shape("g",[139,98,153,89,172,92,187,100,173,96,161,98,168,101,152,99,147,103])
+	stroke("o",[135,98,152,95,174,98,188,104],3)
+	stroke("y",[134,97,150,94,174,97,184,101])
+	for i in 6:
+		var x:=149+i*6
+		var y:=102+i/2
+		stroke("b",[x,y,x+1,y+12+i%3*3],3)
+		dot("y",x,y,2,7)
+		dot("p",x+1,y+12+i%3*3,2,2)
+	# Dull metal links, sleeve folds, ivory knuckles, turned cuff.
+	stroke("i",[93,111,85,142,78,147,67,147],3)
+	stroke("g",[82,109,77,126,72,129],3)
+	stroke("p",[70,127,64,125,59,117])
+	stroke("i",[144,125,159,119,160,132,150,142,135,144],2)
+	stroke("g",[155,118,151,127,144,130],2)
+	stroke("c",[156,118,155,123])
+	stroke("o",[106,99,114,109,127,114,143,108],2)
+	for i in range(0,6):
+		dot("y",110+i*6,105+roundi(8.*sin(i*.62)),2,3)
+	for i in 3:
+		dot("w",106+wind*3+i*6,137+i,4,3)
+		dot("o",107+wind*3+i*6,143+i,3,2)
+	stroke("y",[127+wind*3,131,134+wind*3,131,138+wind*3,149],2)
+	# Hat brim, brass timepiece, skull and a single ember eye.
+	offset(-3*look,3*(lift+look))
+	stroke("i",[62,62,99,53,142,46,161,48,121,56,76,61],2)
+	stroke("k",[60,31,92,18,112,15,124,17],2)
+	stroke("n",[60,31,76,24])
+	shape("k",[60,34,78,26,69,34,65,47])
+	stroke("s",[64,46,98,37,134,32],3)
+	stroke("y",[63,56,105,43,138,38])
+	stroke("z",[46,68,75,59,120,51],2)
+	stroke("n",[55,65,81,57])
+	el("i",124,36,12,13)
+	el("o",124,36,10,11)
+	el("y",123,35,9,10)
+	el("u",124,36,7,8)
+	stroke("f",[121,31,124,36,129,34],2)
+	dot("w",118,27,4,3)
+	stroke("g",[116,65,115,78,109,88],2)
+	shape("i",[81,70,87,78,82,77,78,80])
+	shape("i",[87,66,98,60,111,61,107,71,99,77,90,74])
+	stroke("m",[88,64,101,59,110,60])
+	el("r",98,69,6,6)
+	if not blink:
+		el("t",98,69,4,4)
+		dot("f",97,66,3,6)
+		dot("w",97,66,2,3)
+		stroke("t",[87,70,100,69,110,68])
+	stroke("w",[72,78,78,75])
+	stroke("z",[71,81,82,84,94,82,102,78],2)
+	stroke("i",[78,84,91,88,103,86,110,79],3)
+	for i in range(4):
+		dot("p",85+i*6,86+(1 if i in [1,2] else 0),3,4)
+	stroke("d",[123,64,129,73,128,81,143,92,133,81,133,69],2)
+	stroke("z",[139,61,141,72,156,86],2)
+	stroke("g",[133,63,144,77,148,92],2)
+	# A nicked cutting edge and an engraved sun repeat the stone marker.
+	offset()
+	stroke("q",[39,206,56,203,87,199])
+	stroke("p",[83,209,81,217,76,224],2)
+	stroke("n",[85,201,86,216,81,229,72,238],2)
+	stroke("q",[46,226,50,232,63,242],3)
+	stroke("w",[48,228,55,236])
+	stroke("j",[46,213,53,222,51,215],2)
+	stroke("k",[55,226,59,232])
+	stroke("i",[54,182,58,206,67,228,67,196,64,182],2)
+	stroke("o",[58,187,61,209,65,216],2)
+	for i in 3:dot("y",56+i,186+i*5,8,2)
+	stroke("o",[42,97,46,111,47,117],2)
+	stroke("y",[42,123,49,155,54,179])
+	stroke("y",[25,73,39,68,50,67])
+	for j in 3:dot("w",37+6*j,113,3,7)
+	# The light and its iron cage share the bob of the same pendulum.
+	offset(3*(wind+echo),3*lift)
+	stroke("d",[99,182,105,209,115,216,130,210,137,180],3)
+	stroke("y",[101,178,117,168,134,178,103,179],2)
+	stroke("w",[108,176,117,171],2)
+	stroke("o",[109,181,113,210,123,210,127,181],2)
+	stroke("f",[102,208,117,211,132,208],2)
+	dot("w",117,191,3,12)
+	offset()
+

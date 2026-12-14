@@ -18,14 +18,23 @@ func _initialize() -> void:
 
 func test() -> void:
 	var args := OS.get_cmdline_user_args()
-	var branch := "survey" if "--survey" in args else "knock" if "--knock" in args else "review" if "--review" in args else "menu"
+	var branch := "rehearsal" if "--rehearse" in args else "grave" if "--grave" in args else "survey" if "--survey" in args else "knock" if "--knock" in args else "review" if "--review" in args else "menu"
 	var profile := OS.get_environment("APPDATA").replace("\\","/").path_join("ScornBellPreview")
 	verify(OS.get_user_data_dir().replace("\\","/").simplify_path()==profile.simplify_path(),"isolated user data: "+OS.get_user_data_dir())
 	verify(not FileAccess.file_exists("res://tests/bell_pack.gd"),"only use the PCK")
 	var start:String = ProjectSettings.get_setting("application/run/main_scene")
 	verify(change_scene_to_file(start)==OK,"load main scene")
 	for i in 12: await process_frame
-	if branch=="menu":
+	var cast=load("res://future/pixel_cast.gd")
+	verify(cast.sheets.unpack("thief",54)!=null,"paper atlas included")
+	if branch=="rehearsal":
+		var g=current_scene.game
+		verify(g.stage==g.Stage.BATTLE and g.battle.creature=="digger" and g.battle.lines[0].size()==3,"live digger rehearsal")
+		verify(current_scene.pawn_path=="user://rehearsal-pawn.cfg" and not FileAccess.file_exists("user://pawn.cfg"),"separate ticket")
+	elif branch=="grave":
+		verify(current_scene.game.stage==current_scene.game.Stage.ORIGIN,"grave origin")
+		verify(current_scene.pawn_path=="user://burial-preview-pawn.cfg","vigil profile")
+	elif branch=="menu":
 		verify(current_scene and current_scene.has_node("Menu/StartGame"),"start button")
 		verify(current_scene and current_scene.has_node("Menu/Tutorial"),"tutorial")
 		verify(current_scene and current_scene.get_node("Zack").texture != null,"title painting")
@@ -55,6 +64,7 @@ func test() -> void:
 			await process_frame
 			var preview=current_scene.session
 			verify(preview and preview.world.has_node("Chapel/ChapelWalk"),"review chapel")
+			verify(preview and preview.is_node_ready() and preview.dock.visible and preview.default_dock!=null and preview.note.get_parent()==preview,"legacy review initialization")
 			current_scene.back()
 			await process_frame
 			verify(catalog.visible and not current_scene.session,"return to directory")
@@ -74,7 +84,9 @@ func test() -> void:
 		for key in PORTRAITS:
 			var art=gallery.actor(key)
 			verify(art and art==gallery.texture(PORTRAITS[key]) and art.get_height()>=1000,"HD "+key)
-			verify(actors.atlas(key).begins_with("walk_") and actors.load_sheet(key)!=null,"walk "+key)
+			verify(cast.walk(key,2,1.)!=null and cast.sheets.unpack(key,55)!=null,"baked walk "+key)
+			verify(actors.portrait(key)==cast.frame(key,0,0),"shared portrait "+key)
+			verify(not FileAccess.file_exists("res://assets/soft/walk_"+key+".png"),"retired sheet "+key)
 			verify(FileAccess.file_exists("res://assets/soft/origin_"+key+".png"),"origin "+key)
 		for chapter in fixtures.chapters(): verify(gallery.texture(gallery.region(chapter))!=null,chapter)
 		for id in ["rose_window","glass_stag","bell_keeper","page_boy","slate","tapestry","entourage"]:

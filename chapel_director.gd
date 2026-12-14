@@ -144,6 +144,13 @@ func refresh() -> void:
 		var sounds := PackedStringArray()
 		for index in state.beat: sounds.append(Story.MARKS[index])
 		caption += "　　" + "　·　".join(sounds)
+	if journey.has_method("roaming") and journey.roaming():
+		actions=game.options()
+		rhythm=null
+		if entry=="gift_hand" and last_sound!=game.history.size():play_phrase()
+		if entry=="step_away":remaining=0.
+		last_sound=game.history.size()
+		return
 	var caption_parent:Control=journey.box
 	if (by_gate or state.topic=="warden") and not state.stock.is_empty():
 		var row:=HBoxContainer.new()

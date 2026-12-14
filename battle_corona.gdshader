@@ -2,6 +2,7 @@ shader_type spatial;
 render_mode unshaded, cull_disabled, blend_mix, depth_draw_never, shadows_disabled;
 uniform vec4 rim : source_color;
 uniform bool mono;
+uniform float arrival=1.;
 varying vec2 q;
 void vertex(){
 	// An eclipse hangs behind the enemy's shoulders. It moves with their
@@ -30,6 +31,13 @@ void fragment(){
 	threads+=(1.-smoothstep(.014,.053,tooth))*stroke(d,.305,.016)*.72;
 	float grain=fract(52.982*fract(dot(FRAGCOORD.xy,vec2(.06711,.00584))));
 	float light=(threads+flare)*(.66+.32*grain);
+	if(arrival<1.){
+		float bloom=sin(arrival*3.14159265);
+		float radius=.10+.34*(1.-pow(1.-arrival,2.));
+		float edge=stroke(d,radius,.006);
+		light+=bloom*(edge*.41+.32*(1.-smoothstep(.2,.48,d)));
+		light=min(light,1.);
+	}
 	vec3 dark=mono?vec3(.84):vec3(.043,.023,.062);
 	vec3 gold=mono?vec3(.04):rim.rgb;
 	float amount=shadow+light*(1.-shadow);

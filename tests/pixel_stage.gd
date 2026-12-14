@@ -36,7 +36,17 @@ func run()->void:
 		if visual:
 			var pawn=current.stage.cast[role]
 			check(pawn.facing_index==2,"faces right "+id)
-			check(pawn.ink.get_shader_parameter("drawing")==Cast.frame(role,2,0),"portrait "+role)
+			# Each pawn idles on a role-specific clock. Check the exact expected
+			# frame, matching shadow, current direction, and a whole gesture cycle.
+			var seconds:float=pawn.walk_cycle+float(posmod(pawn.key.hash(),15))*.047
+			var expected:=Cast.idle(role,2,seconds)
+			check(pawn.ink.get_shader_parameter("drawing")==expected,"animated portrait "+role)
+			check(pawn.penumbra.get_shader_parameter("drawing")==expected,"breathing shadow "+role)
+			for gesture in [1,2,5,4,3]:
+				var motion={"gesture":{role:gesture}}
+				Figure.place(current.stage,role,role,Vector2(352,451),165.,1.,0.,false,false,0.,.8,motion)
+				check(pawn.ink.get_shader_parameter("drawing")==Cast.combat(role,2,gesture),"gesture "+role)
+				check(pawn.penumbra.get_shader_parameter("drawing")==Cast.combat(role,2,gesture),"gesture shadow "+role)
 			Figure.place(current.stage,role,role,Vector2(352,451),165.,1.,0.,false,false,0.,.8)
 			check(pawn.ink.get_shader_parameter("drawing")==Cast.frame(role,2,1),"attack "+role)
 			check(pawn.penumbra.get_shader_parameter("drawing")==Cast.frame(role,2,1),"shadow "+role)

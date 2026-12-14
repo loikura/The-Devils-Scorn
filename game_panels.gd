@@ -124,8 +124,10 @@ func open_page(next: String) -> void:
 		get_tree().paused = true
 		panel.show()
 	if journey:
-		panel.anchor_top = .32 if next=='map' and journey.game.yard and journey.game.stage==journey.game.Stage.ROAD else journey.world.anchor_bottom
+		var field:bool=journey.has_method("roaming") and journey.roaming()
+		panel.anchor_top = (.22 if next in ["map","inventory","settings","tutorial"] else .4) if field else minf(.75,journey.world.anchor_bottom)
 		journey.dock.hide()
+		if journey.has_method("roaming"):journey.note.hide()
 	pane_scroll.scroll_vertical = 0
 	page = next
 	settings = null
@@ -157,6 +159,16 @@ func open_page(next: String) -> void:
 			settings.size_flags_vertical = Control.SIZE_EXPAND_FILL
 			content.add_child(settings)
 			settings.done.connect(back)
+		"invitation":
+			title("小鬼摊开双手，一边是铃舌，一边是喜钱。")
+			for key in ["gift_bell","gift_coin","gift_hand"]:
+				if journey.game.can_choose(key):
+					var offer:=Button.new()
+					offer.text=journey.game.options()[key]
+					offer.tooltip_text=preload("res://core/bell_invitation.gd").HINTS[key]
+					offer.pressed.connect(field_action.bind(key))
+					content.add_child(offer)
+			button("离开",close_page)
 		"menu":
 			title(prefs.t("旅途菜单","Journey menu"))
 			button(prefs.t("继续游戏","Resume"),close_page).grab_focus()
@@ -215,6 +227,20 @@ func open_page(next: String) -> void:
 func show_atlas_map(header: Label) -> void:
 	var game = journey.game
 	var map = journey.atlas_view
+	if game.stage==game.Stage.CHAPEL and is_instance_valid(journey.chapel_view):
+		var hall=journey.chapel_view
+		header.text="守夜礼拜堂"
+		if game.chapel.topic!="":
+			title("结束当前交谈或调查后可导航。")
+			return
+		for site in ["aisle","grave","coffin_0","coffin_1","coffin_2","warden","altar","cellar"]:
+			if site=="warden" and game.chapel.warden_gone:continue
+			if site=="cellar" and game.chapel.route=="":continue
+			var name_:String="走入礼拜堂" if site=="aisle" else game.chapel.STATIONS.get(site,site)
+			button(name_,hall_action.bind(site))
+		button("重听敲门声",hall_action.bind("listen"))
+		if game.can_choose("leave_chapel"):button("回到墓园主路",field_action.bind("leave_chapel"))
+		return
 	header.text = prefs.word(game.chapters.heading())
 	if not is_instance_valid(map) or game.stage == game.Stage.YARD:
 		title(prefs.t("回到探索时可选择目的地。","Choose a destination when exploring."))
@@ -222,6 +248,16 @@ func show_atlas_map(header: Label) -> void:
 	if game.stage == game.Stage.FORK: header.text += prefs.t("　·　岔路","    ·    Fork")
 	elif map.place != game.road.chapter: header.text = prefs.word(map.place)
 	header.text += prefs.t("　　青色圆环是队伍位置","    Your party is the green ring")
+	if game.stage==game.Stage.ROAD and game.members.size()>1:
+		var party:=HFlowContainer.new()
+		content.add_child(party)
+		for id in game.members:
+			var key:="speak:"+str(id)
+			if id==game.road.speaker or not game.can_choose(key):continue
+			var switcher:=Button.new()
+			switcher.text=journey.action_caption(key,"由%s出面"%game.members[id].name)
+			switcher.pressed.connect(field_action.bind(key))
+			party.add_child(switcher)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation",16)
 	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -261,6 +297,15 @@ func show_atlas_map(header: Label) -> void:
 		jump.focus_exited.connect(compass.focus_stop.bind(""))
 		picks.add_child(jump)
 
+func field_action(key:String)->void:
+	close_page()
+	if journey.game.can_choose(key):journey.act(key)
+
+func hall_action(site:String)->void:
+	close_page()
+	if site=="listen":journey.chapel_view.play_phrase()
+	else:journey.chapel_view.go(site)
+
 func walk_from_map(id: String) -> void:
 	var map = journey.atlas_view
 	if page != "map" or not is_instance_valid(map) or id not in map.stops: return
@@ -285,7 +330,9 @@ func close_page() -> void:
 	page = ""
 	settings = null
 	panel.hide()
-	if journey: journey.dock.show()
+	if journey:
+		if journey.has_method("restore_field"):journey.restore_field()
+		else:journey.dock.show()
 	get_tree().paused = already_paused
 	if is_instance_valid(previous_focus) and previous_focus.is_visible_in_tree():
 		previous_focus.grab_focus()
@@ -308,6 +355,10 @@ func _input(event: InputEvent) -> void:
 		return
 	if not journey or journey.game.stage == journey.Run.Stage.ORIGIN or page in ["settings","leave","tutorial"]: return
 	if event.ctrl_pressed or event.alt_pressed or event.shift_pressed or event.meta_pressed: return
+	if page.is_empty() and event.is_action_pressed("journey_interact") and journey.has_method("roaming") and journey.roaming() and journey.game.stage==journey.Run.Stage.CHAPEL and journey.chapel_view.at_gate():
+		get_viewport().set_input_as_handled()
+		open_page("invitation")
+		return
 	for action in ["inventory","map","menu"]:
 		if not event.is_action_pressed("journey_" + action): continue
 		get_viewport().set_input_as_handled()

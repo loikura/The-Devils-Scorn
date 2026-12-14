@@ -1,6 +1,7 @@
 extends RefCounted
 ## The wedding flat is a cutaway. The blue light comes from two broken
 ## fanlights, the warm light from the grate and the last wedding candles.
+const Lace=preload("res://future/vestry.gd")
 const DARK := "1d1929"
 const WOOD := "472c36"
 const OAK := "855243"
@@ -219,6 +220,9 @@ func hearth()->void:
 		m.coin(s*.329,3.916,-4.838,.536,.68,.047,LINEN if s<0 else "0b1120")
 	m.arc(-.33,3.734,-4.76,.36,.563,.062,"ac9294",-.19,PI+.19,12)
 	m.arc(-.33,4.191,-4.744,.279,.12,.064,RED,0,PI,10)
+	# The wedding cameo, edged with pearls. The missing groom is a black
+	# cutout with torn, pale edges around the hat and lapels.
+	wedding_cameo()
 	for j in 9:
 		var x:=-.71+j*.181
 		m.bar(Vector3(x-.115,.23,-4.801),Vector3(x+.223,.43,-4.643),.093,WOOD)
@@ -255,6 +259,16 @@ func ledger()->void:
 func closet()->void:
 	block(5.829,.79,1.707,2.)
 	m.save(Vector3(5.96,.064,.88),1.,-1.09,-.065)
+	m.coin(0,2.961,.152,1.441,.54,.188,OAK,18)
+	m.coin(0,2.93,.264,1.183,.407,.083,WOOD,18)
+	Lace.diamond(m,0,3.081,.348,.228,.19,TRIM)
+	Lace.diamond(m,0,3.071,.368,.109,.096,RED)
+	for k:float in [-1.,1.]:
+		m.drum(k*.807,3.,.134,.161,.481,.16,OAK,.447,7)
+		m.ball(k*.807,3.273,.134,.145,.209,.129,TRIM,0,6)
+		m.box(k*.934,1.521,.461,.043,2.283,.049,TRIM)
+		m.box(k*.937,1.489,.444,.132,2.51,.157,WOOD)
+		for j in 3:m.box(k*.937,.51+.998*j,.466,.182,.073,.231,TRIM)
 	m.box(0,1.43,0,1.95,2.86,.823,WOOD)
 	for h:float in [.213,2.748,2.917]:
 		m.box(0,h,0,2.11,.149,.956,OAK)
@@ -286,4 +300,53 @@ func bed()->void:
 		m.box(x,.714,1.368,.21,.663,.183,WINE if i%3==0 else RED)
 		m.box(x,.485,1.467,.202,.053,.023,TRIM)
 	m.box(0,1.053,.971,2.556,.049,.133,TRIM,0,.045)
+	m.box(0,1.046,-.303,2.59,.117,.222,"c8a3a0",0,.045)
+	for j in 9:
+		m.box(-1.05+.264*j,1.064,.762,.124,.014,.133,"c4815d",0,.785)
+	for k:float in [-1.,1.]:
+		m.box(k*.322,1.045,.198,.056,.018,.959,WINE,0,k*.791)
+		m.box(k*.322,1.045,.198,.056,.018,.959,WINE,0,-k*.791)
+	m.coin(0,1.523,-1.136,.699,.514,.081,OAK)
+	Lace.diamond(m,0,1.524,-1.075,.197,.158,TRIM)
+	m.arc(0,1.43,-1.11,.553,.28,.047,TRIM,0.,PI,12)
 	m.restore()
+
+func wedding_cameo()->void:
+	m.save(Vector3(0,3.64,-4.766))
+	for i in 28:
+		var a:=TAU*i/28.
+		m.coin(.98*cos(a),1.205*sin(a),-.053,.051,.052,.055,"d5a473",6)
+	for s:float in [-1.,1.]:
+		m.arc(s*.84,-.75,.011,.18,.27,.035,TRIM,-.24,PI+.24,9,-s*.67)
+		Lace.diamond(m,s*.948,-.774,.064,.069,.137,GOLD)
+	m.box(.337,.552,.004,.514,.532,.075,"0d0f1a",-.07)
+	m.box(.329,.428,.048,.733,.075,.065,"080b16",-.07)
+	m.box(.329,.501,.054,.544,.078,.018,"33213a",-.07)
+	m.tri(Vector3(.087,-.024,.037),Vector3(.319,-.388,.065),Vector3(.542,-.008,.047),"433550")
+	m.tri(Vector3(.311,-.102,.075),Vector3(.494,-.049,.081),Vector3(.511,-.214,.072),WINE)
+	m.tri(Vector3(.311,-.102,.075),Vector3(.165,-.059,.073),Vector3(.147,-.201,.076),WINE)
+	# Profile, hair, dark ribbon and veil.
+	m.coin(-.364,.251,.061,.518,.618,.081,"6d4953",18)
+	m.coin(-.31,.237,.111,.356,.419,.057,"d0a496",15)
+	m.tri(Vector3(-.202,.344,.15),Vector3(-.071,.196,.15),Vector3(-.182,.155,.15),"d0a496")
+	m.box(-.242,.272,.152,.124,.033,.045,WOOD,-.28)
+	m.box(-.208,.144,.161,.089,.026,.037,RED)
+	m.coin(-.473,.368,.143,.335,.34,.049,"835766",12)
+	m.box(-.42,.524,.165,.396,.187,.072,"6b434f",-.584)
+	m.quad(Vector3(-.604,.408,.024),Vector3(-.62,-.209,.077),Vector3(-.755,-.509,.065),Vector3(-.765,.069,.048),"b09ba6")
+	m.arc(-.362,.194,.186,.321,.413,.044,"d4bfba",.91,3.45,11)
+	m.coin(-.566,.439,.235,.225,.186,.062,"ac3946",10)
+	m.coin(-.533,.437,.283,.109,.109,.046,"fa9b6d",8)
+	m.tri(Vector3(-.576,-.038,.183),Vector3(-.274,-.267,.168),Vector3(-.117,-.014,.138),"875966")
+	m.arc(-.364,-.11,.213,.221,.198,.031,"e4d1bc",PI,TAU,9)
+	m.coin(-.364,-.32,.241,.128,.155,.031,RED,8)
+	m.restore()
+	for s:float in [-1.,1.]:
+		m.box(1.184*s,1.162,-4.558,.079,1.162,.121,"a58477")
+		m.box(1.18*s,1.695,-4.544,.489,.151,.168,TRIM)
+		m.curve(Vector3(s*1.601,2.135,-4.418),Vector3(s*.298,2.135,-4.414),.331,.033,TRIM)
+		m.save(Vector3(1.518*s,2.23,-4.355))
+		Lace.ivy(m,0.,0.,0.,1.133,.126*s,1)
+		m.restore()
+	m.coin(0,2.063,-4.315,.497,.44,.164,WOOD)
+	Lace.diamond(m,0.,2.063,-4.197,.131,.183,GOLD)

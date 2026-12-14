@@ -7,8 +7,6 @@ const CAST := {
 	"strays":["imp","dealer_actor","pawn_actor"],
 	"epilogue":["foreman","king","coward"],
 	"fables":["hello","sisyphus","listener"],
-	"crew":["scavenger","sheriff","thief","pacifist"],
-	"masks":["judge","patient","swindler","plague"],
 	"nightcourt":["smuggler","boss","guard","archer"]
 }
 static var _images := {}
@@ -46,6 +44,7 @@ static func item(item_name: String) -> Texture2D:
 static func actor(id: String) -> Texture2D:
 	if id in ["judge","patient","pacifist","swindler","plague"]: return texture("hd_"+id)
 	if id=="watchman": return texture("bell_keeper")
+	if id=="defendant":return texture("hd_patient")
 	if id=="scavenger": return texture("hood")
 	if id=="thief": return texture("swift")
 	if id=="sheriff": return texture("marshal")

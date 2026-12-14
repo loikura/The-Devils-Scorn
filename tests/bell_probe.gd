@@ -43,7 +43,7 @@ func verify()->void:
 	for wh in SIZES:
 		await resize_to(wh)
 		var density:float=float(wh.y)/root.get_visible_rect().size.y
-		var length:=clampi(ceili(theatre.frame.size.y*density*1.5),320,960)
+		var length:=332*clampi(roundi(theatre.frame.size.y*density/332.),1,3)
 		check_size("Selection",theatre.view,Vector2i.ONE*length)
 	set_meta("play_knock",true)
 	change_scene_to_file("res://Main.tscn")

@@ -71,7 +71,9 @@ func measure(board: Control, extent: Vector2) -> void:
 	# and all commands stay in native board coordinates.
 	var magnification := (board.get_viewport_transform()*board.get_global_transform()).get_scale().abs()
 	var target := Vector2i((frame*magnification).round()).max(Vector2i(2,2))
-	if mode not in ["road","fork"]:
+	# Keep the 3D set at display resolution. The actors retain their own
+	# nearest-neighbour texels, independent of the camera resolution.
+	if mode not in ["road","fork","battle","train","chapel","chapel_pixel"]:
 		var scale_:int=maxi(1,roundi(target.y/298.))
 		target=Vector2i((Vector2(target)/float(scale_)).round()).max(Vector2i(2,2))
 	board.texture_filter=CanvasItem.TEXTURE_FILTER_NEAREST

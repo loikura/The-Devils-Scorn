@@ -1,0 +1,183 @@
+{
+	"guests": {
+		"roles": {
+			"baby": {
+				"checksum": 4041376360,
+				"columns": 4,
+				"height": 79,
+				"left": 9,
+				"scale": 3,
+				"top": 19,
+				"width": 76
+			},
+			"bride": {
+				"checksum": 455555765,
+				"columns": 4,
+				"height": 124,
+				"left": 52,
+				"scale": 2,
+				"top": 8,
+				"width": 92
+			},
+			"crow": {
+				"checksum": 1030439633,
+				"columns": 4,
+				"height": 63,
+				"left": 6,
+				"scale": 3,
+				"top": 67,
+				"width": 77
+			},
+			"digger": {
+				"checksum": 2058832136,
+				"columns": 4,
+				"height": 252,
+				"left": 12,
+				"scale": 1,
+				"top": 4,
+				"width": 231
+			},
+			"ghoul": {
+				"checksum": 1802799664,
+				"columns": 4,
+				"height": 62,
+				"left": 9,
+				"scale": 3,
+				"top": 70,
+				"width": 77
+			},
+			"hound": {
+				"checksum": 3928214527,
+				"columns": 4,
+				"height": 48,
+				"left": 3,
+				"scale": 3,
+				"top": 112,
+				"width": 81
+			},
+			"imp": {
+				"checksum": 901297430,
+				"columns": 4,
+				"height": 41,
+				"left": 26,
+				"scale": 6,
+				"top": 10,
+				"width": 34
+			},
+			"lost": {
+				"checksum": 1273160574,
+				"columns": 4,
+				"height": 124,
+				"left": 76,
+				"scale": 2,
+				"top": 8,
+				"width": 56
+			},
+			"shade": {
+				"checksum": 2867971711,
+				"columns": 4,
+				"height": 77,
+				"left": 6,
+				"scale": 3,
+				"top": 25,
+				"width": 77
+			},
+			"widow": {
+				"checksum": 3988522435,
+				"columns": 4,
+				"height": 122,
+				"left": 72,
+				"scale": 2,
+				"top": 12,
+				"width": 61
+			}
+		},
+		"source": "67d9c346d6bf389bb2d0f8e462642a7317c30b1252dff6f67a83779113120ec6"
+	},
+	"heroes": {
+		"roles": {
+			"judge": {
+				"checksum": 2430001735,
+				"columns": 10,
+				"height": 122,
+				"left": 22,
+				"scale": 2,
+				"top": 12,
+				"width": 106
+			},
+			"pacifist": {
+				"checksum": 3424813959,
+				"columns": 10,
+				"height": 122,
+				"left": 22,
+				"scale": 2,
+				"top": 12,
+				"width": 106
+			},
+			"patient": {
+				"checksum": 3206449701,
+				"columns": 10,
+				"height": 122,
+				"left": 22,
+				"scale": 2,
+				"top": 12,
+				"width": 106
+			},
+			"plague": {
+				"checksum": 56425790,
+				"columns": 10,
+				"height": 125,
+				"left": 24,
+				"scale": 2,
+				"top": 6,
+				"width": 104
+			},
+			"scavenger": {
+				"checksum": 553878812,
+				"columns": 10,
+				"height": 124,
+				"left": 22,
+				"scale": 2,
+				"top": 8,
+				"width": 106
+			},
+			"sheriff": {
+				"checksum": 744383500,
+				"columns": 10,
+				"height": 126,
+				"left": 24,
+				"scale": 2,
+				"top": 4,
+				"width": 104
+			},
+			"smuggler": {
+				"checksum": 2705594989,
+				"columns": 10,
+				"height": 124,
+				"left": 24,
+				"scale": 2,
+				"top": 8,
+				"width": 104
+			},
+			"swindler": {
+				"checksum": 1888362992,
+				"columns": 10,
+				"height": 126,
+				"left": 24,
+				"scale": 2,
+				"top": 4,
+				"width": 104
+			},
+			"thief": {
+				"checksum": 1114206062,
+				"columns": 10,
+				"height": 124,
+				"left": 10,
+				"scale": 2,
+				"top": 8,
+				"width": 118
+			}
+		},
+		"source": "2f3fa7162456074f00d977d59de880074d5e080d1b41f4a419d09a4652d5a265"
+	}
+}

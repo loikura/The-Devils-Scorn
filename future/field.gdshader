@@ -9,6 +9,8 @@ uniform bool reveal;
 uniform float eye;
 uniform float sun_time;
 varying vec3 world;
+#include "res://future/weathering.gdshaderinc"
+varying vec3 grain_axis;
 varying float light;
 varying float depth;
 float hash(vec2 a){
@@ -19,6 +21,7 @@ float hash(vec2 a){
 void vertex(){
 	world=(MODEL_MATRIX*vec4(VERTEX,1.)).xyz;
 	depth=-(MODELVIEW_MATRIX*vec4(VERTEX,1.)).z;
+	grain_axis=normalize(MODEL_NORMAL_MATRIX*NORMAL);
 	light=dot(normalize(MODEL_NORMAL_MATRIX*NORMAL),normalize(vec3(-.48,.80,.41)));
 }
 void fragment(){
@@ -45,6 +48,11 @@ void fragment(){
 		ink*=.52+.48*(1.-smoothstep(8.25,11.5,max(abs(uv.x)*.84,abs(uv.y))));
 	}
 	if(!day){
+		vec2 panel=abs(grain_axis.x)>.68?world.zy:world.xy;
+		if(abs(grain_axis.y)>.76)panel=world.zx;
+		if(world.y>.05 && COLOR.r<.58 && COLOR.r>.218 && COLOR.r>COLOR.g*1.25 && COLOR.b<.39){
+			ink=old_oak(ink,panel);
+		}
 		float lantern=(1.-smoothstep(.0,3.6,d))*(.94+.06*sin(sun_time*3.));
 		ink*=vec3(.91,.93,1.06);
 		ink+=vec3(.16,.087,.025)*lantern;

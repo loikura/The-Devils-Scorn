@@ -19,6 +19,8 @@ var atlas_view
 var atlas_key := ""
 var atlas_positions := {}
 var atlas_zoom := 1.
+var default_dock:StyleBox
+var note:=preload("res://future/margin_note.gd").new()
 @onready var world: Control = $World
 @onready var dock: PanelContainer = $Dock
 @onready var box: VBoxContainer = $Dock/Stack/Body/Actions/Choices
@@ -35,7 +37,10 @@ var panels
 @onready var prefs = get_node("/root/Preferences")
 
 func _ready() -> void:
+	default_dock=dock.get_theme_stylebox("panel")
 	add_child(score)
+	add_child(note)
+	note.hide()
 	panels = Panels.new()
 	notes.item_rect_changed.connect(dock.queue_redraw)
 	panels.journey = self
@@ -56,6 +61,8 @@ func refresh_interface() -> void:
 	if game: draw_screen()
 
 func new_run() -> void:
+	note.last_line=""
+	note.whisper.text=""
 	atlas_positions.clear()
 	atlas_key = ""
 	atlas_zoom = 1.
@@ -88,6 +95,9 @@ func new_run() -> void:
 			version = 17 if legacy else 18
 			pawn_path = "user://preview-pawn.cfg" if legacy else "user://pixel-preview-pawn.cfg"
 			break
+	if "--rehearse" in args:
+		if begin_rehearsal():return
+		push_error("Rehearsal fixture did not resolve. Returning to origin selection.")
 	if "--grave" in args:
 		for arg in args:
 			if arg.begins_with("--vigil-seed="):run_seed=int(arg.trim_prefix("--vigil-seed="))
@@ -97,6 +107,28 @@ func new_run() -> void:
 	game = Run.new(run_seed,PawnLedger.read_item(pawn_path),true,version)
 	game.choose("pick_origin")
 	draw_screen()
+
+# A private group for looking at the real command UI and hit timings. It
+# takes the same chapter actions as a normal party, without reading a ticket.
+func begin_rehearsal()->bool:
+	run_seed=10
+	var trial:=Run.new(run_seed,"",true,19)
+	if not trial.choose("pick_origin") or not trial.choose("origin:thief"):return false
+	for id in ["sheriff","scavenger"]:
+		trial.members[id]=Run.Characters.make(id,trial.rng,true)
+	for command in ["yard:lodge","yard:stele","unearth","duel_yard"]:
+		if not trial.choose(command):return false
+	var plan:="line:sheriff,scavenger,thief"
+	if not trial.can_choose(plan):plan="line:"+",".join(trial.battle.formations().front())
+	if not trial.choose(plan) or not trial.choose("begin"):return false
+	atlas_positions.clear()
+	atlas_key=""
+	origin_preview=""
+	combat_category=""
+	pawn_path="user://rehearsal-pawn.cfg"
+	game=trial
+	draw_screen()
+	return true
 
 func show_origins() -> void:
 	var picker := preload("res://origin_select.gd").new()
@@ -368,6 +400,7 @@ func show_atlas() -> void:
 	if map.locked:map.path.clear()
 	if map.locked:
 		heading.text=game.yard.names[game.yard.active]
+		if game.members.size()>1:heading.text+="   ·   由"+game.members[game.road.speaker].name+"出面"
 		var speech:=Label.new()
 		speech.text=game.yard.line
 		speech.add_theme_color_override("font_color",Color("f8dfbb"))
@@ -378,63 +411,43 @@ func show_atlas() -> void:
 		actions.add_theme_constant_override("h_separation",8)
 		box.add_child(actions)
 		var menu:Dictionary=game.options()
-		for id in menu:button_line(menu[id],act.bind(id),actions)
-		label_line("出面者　"+game.members[game.road.speaker].name,17)
-		if not game.events.is_empty():label_line(game.events.back(),15)
+		for id in menu:
+			var reply:=button_line(menu[id],act.bind(id),actions)
+			reply.flat=true
+			reply.custom_minimum_size=Vector2(83,39)
+			reply.add_theme_font_size_override("font_size",18)
+			reply.add_theme_color_override("font_color",Color("efc082"))
+			if id=="walk_away":reply.add_theme_color_override("font_color",Color("c6bab0"))
 		return
 	var chapter: String = prefs.t("最终章","Final chapter") if game.has_finale() else prefs.t("第 %d / %d 章","Chapter %d / %d") % [game.chapters.visited.size(),game.chapters.regular_count]
-	heading.text = chapter+"　"+prefs.word(place)
-	var row := HFlowContainer.new()
-	row.add_theme_constant_override("h_separation",8)
-	box.add_child(row)
-	var links:Array=map.stops.keys()
-	if map.yard:links=["door","diary","dresser","bride"] if game.yard.inside else ["enter_chapel","flat","lodge","stele","gate_out"]
-	for stop in links:
-		if not map.stops.has(stop):continue
-		if row.get_child_count() >= (5 if map.yard else 4): break
-		var button := button_line(map.stops[stop],map.walk_to.bind(stop),row)
-		button.set_meta("atlas_stop",stop)
-		button.custom_minimum_size.y = 42.
-		button.tooltip_text = prefs.t("走近后互动，手动移动可中断。","Walk there and interact. Move to cancel.")
-		if row.get_child_count() == 1:
-			button.add_theme_color_override("font_color",Color("f4cb80"))
-			Gallery.emblem(button,"out" if stop in ["boss","fork_out"] else "candle",22)
-	var keys := Label.new()
-	keys.text = prefs.t("WASD 移动　Shift 奔跑　%s 互动　%s 全部地点","WASD move    Shift run    %s interact    %s all locations") % [prefs.key_text("interact"),prefs.key_text("map")]
-	keys.add_theme_font_size_override("font_size",15)
-	keys.add_theme_color_override("font_color",Color("bdafa5"))
-	box.add_child(keys)
-	var leader: Dictionary = game.members[game.leader]
-	label_line(prefs.t("%s　生命 %d / %d　金币 %d","%s   HP %d / %d   Gold %d") % [prefs.word(leader.name),leader.hp,leader.max_hp,game.coins],16)
-	if map.yard:
-		label_line("墓园钥匙　已取得　·　可从东门离开" if game.yard.unlocked else "留心随遗物藏着的钥匙　·　东门上锁",15)
-	elif not in_fork and not game.has_finale():
-		var cleared := 0
+	var objective:=""
+	if in_fork:
+		objective=prefs.t("穿过岔路，选择下一章","Choose the next chapter")
+	elif map.yard:
+		if game.yard.inside:objective=prefs.t("调查婚宴账簿，找昨日的新娘","Search the ledger and speak to the bride")
+		elif game.yard.unlocked:objective=prefs.t("已取得钥匙，东门可通行","Leave through the eastern gate")
+		else:objective=prefs.t("寻找墓园钥匙","Find the cemetery key")
+		if game.yard.inside and game.yard.answered.get("bride",false):
+			objective=prefs.t("从南门返回墓园","Return through the south door")
+	elif game.has_finale():objective=prefs.t("前往终章门楼","Reach the last gate")
+	else:
+		var cleared:=0
 		for id in ["gate","toll","bell_warden"]:
-			if game.road.creatures.resolved.has(id): cleared += 1
-		var progress := HBoxContainer.new()
-		details.add_child(progress)
-		progress.add_theme_constant_override("separation",7)
-		var caption := Label.new()
-		caption.text = prefs.t("已击败拦路者　%d / 3","Road cleared    %d / 3") % cleared
-		caption.add_theme_font_size_override("font_size",15)
-		caption.add_theme_color_override("font_color",Color("d6ba91"))
-		progress.add_child(caption)
-		for n in 3:
-			var notch := ColorRect.new()
-			notch.custom_minimum_size = Vector2(22,4)
-			notch.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-			notch.color = Color("ddad66") if n < cleared else Color("54414a")
-			progress.add_child(notch)
-	if not in_fork and game.members.size()>1:
-		var people := HFlowContainer.new()
-		box.add_child(people)
-		for id in game.members:
-			if id == game.road.speaker: continue
-			var speak := "speak:"+str(id)
-			if game.can_choose(speak): button_line(action_caption(speak,"由%s出面" % game.members[id].name),act.bind(speak),people)
-		label_line(prefs.t("出面者　","Speaker    ")+prefs.word(game.members[game.road.speaker].name),15)
-	if not game.events.is_empty() and game.events.back() != game.chapters.heading(): label_line(game.events.back(),15)
+			if game.road.creatures.resolved.has(id):cleared+=1
+		objective=prefs.t("通过出口，前往岔路","Head for the crossroads") if cleared==3 else prefs.t("击败拦路者　%d / 3","Defeat the road guards   %d / 3")%cleared
+	var latest:=""
+	if not game.events.is_empty() and game.events.back()!=game.chapters.heading():latest=game.events.back()
+	note.set_objective(chapter+"  "+prefs.word(place),objective,latest)
+
+func roaming()->bool:
+	if not game or game.rules_version<18 or not game.chapters:return false
+	if game.stage==Run.Stage.CHAPEL:return game.chapel!=null and game.chapel.topic.is_empty()
+	return game.stage in [Run.Stage.ROAD,Run.Stage.FORK]
+
+func restore_field()->void:
+	var free:=roaming()
+	dock.visible=not free and panels.page.is_empty()
+	note.visible=free and panels.page.is_empty()
 
 func show_surface() -> Control:
 	var board := Surface.new()
@@ -543,16 +556,27 @@ func draw_screen() -> void:
 	if not keep: chapel_view = null
 	box.size_flags_vertical = Control.SIZE_EXPAND_FILL if game.stage == Run.Stage.ORIGIN else Control.SIZE_SHRINK_BEGIN
 	world.visible = game.stage != Run.Stage.ORIGIN
-	dock.ornamented = world.visible
+	var talking:bool=game.stage==Run.Stage.YARD
+	dock.ornamented = world.visible and not talking
+	if talking:
+		var clear:=StyleBoxEmpty.new()
+		clear.content_margin_top=6
+		clear.content_margin_left=42
+		clear.content_margin_right=42
+		dock.add_theme_stylebox_override("panel",clear)
+	else:dock.add_theme_stylebox_override("panel",default_dock)
 	dock.queue_redraw()
-	dock.anchor_top = world.anchor_bottom if world.visible else 0.0
+	var commands:bool=game.stage==Run.Stage.BATTLE and game.rules_version>=19 and game.battle.modern and game.battle.phase==game.Battle.Phase.ACTIVE
+	world.anchor_bottom=1. if roaming() or talking else (.852 if commands else .75)
+	dock.anchor_top = (.795 if talking else minf(.852,world.anchor_bottom)) if world.visible else 0.
+	restore_field()
 	$Dock/Stack/Heading.visible = world.visible
-	notes.visible = world.visible
+	notes.visible = world.visible and not commands and not talking
 	if last_stage != game.stage:
 		scroll.scroll_vertical = 0
 		notes.scroll_vertical = 0
 		last_stage = game.stage
-	toolbar.visible = game.stage != Run.Stage.ORIGIN
+	toolbar.visible = game.stage != Run.Stage.ORIGIN and not talking
 	if in_chapel:
 		if keep:
 			chapel_view.refresh()
@@ -562,6 +586,14 @@ func draw_screen() -> void:
 			chapel_view.state = game.chapel
 			chapel_view.journey = self
 			place_scene(chapel_view)
+		if roaming():
+			var c=game.chapel
+			var task:String="调查三口棺材，听清第四声"
+			if c.stock.is_empty():task="离开礼拜堂，回到墓园"
+			elif c.route!="":task="沿红线寻找地下入口"
+			elif chapel_view.at_gate():task=prefs.key_text("interact")+"  听听门口小鬼的提议"
+			elif c.heard.size()==3:task="询问守夜人"
+			note.set_objective("守夜礼拜堂",task,c.notice)
 		return
 	if game.stage == Run.Stage.ORIGIN:
 		show_origins()
@@ -748,7 +780,20 @@ func draw_screen() -> void:
 		box.add_child(grid)
 		parent = grid
 	var combat_bar: bool = game.stage == Run.Stage.BATTLE and game.battle.modern and game.battle.phase == game.Battle.Phase.ACTIVE
-	if combat_bar: show_combat_actions(actions)
+	if combat_bar:
+		if commands:
+			var fighter:Dictionary=game.battle.units[game.battle.turn]
+			var trail:PackedStringArray=[]
+			for note in details.get_children():
+				if note is Label:trail.append(note.text)
+			heading.text=prefs.word(fighter.name)+"    "+prefs.t("行动点 ","AP ")+str(game.battle.ap)
+			if not game.battle.journal.is_empty():
+				heading.text+="      ·      "+str(game.battle.journal.back())
+			heading.mouse_filter=Control.MOUSE_FILTER_PASS
+			heading.tooltip_text="\n".join(trail)
+		show_combat_actions(actions)
+	else:
+		heading.tooltip_text=""
 	for id in actions:
 		if combat_bar: continue
 		if game.rules_version >= 15 and game.stage == Run.Stage.BATTLE and game.members.size() == 1 and id.begins_with("line:"): continue
@@ -793,6 +838,23 @@ func show_combat_actions(actions: Dictionary) -> void:
 		if group == "reload": group = "basic"
 		if not selections.has(group): selections[group] = []
 		selections[group].append(key)
+	var compact:bool=game.rules_version>=19
+	if compact:
+		bar.alignment=FlowContainer.ALIGNMENT_CENTER
+		bar.add_theme_constant_override("h_separation",8)
+		if not combat_category.is_empty():
+			var back:=button_line(prefs.t("‹  返回","‹  Back"),toggle_combat.bind(combat_category),bar)
+			back.custom_minimum_size=Vector2(99,44)
+			for key in selections.get(combat_category,[]):
+				var description:String=actions[key]
+				var target:=description.get_slice("（",0)
+				if key.begins_with("skill") or key.begins_with("basic"):
+					var id:String=key.get_slice(":",1)
+					if battle.units.has(id):target=entries[combat_category]+"  ›  "+battle.units[id].name
+				var choice:=button_line(target,act.bind(key),bar)
+				choice.tooltip_text=description
+				choice.custom_minimum_size=Vector2(132,44)
+			return
 	for group in entries:
 		var options: Array = selections.get(group,[])
 		var handler := toggle_combat.bind(group)
@@ -802,6 +864,14 @@ func show_combat_actions(actions: Dictionary) -> void:
 		var emblem: String = {"basic":"attack","skill3":"quill"}.get(group,group)
 		Gallery.emblem(button,emblem,26)
 		button.custom_minimum_size = Vector2(92,49)
+		if compact:
+			button.custom_minimum_size=Vector2(98,44)
+			button.add_theme_font_size_override("font_size",16)
+			if group in ["basic","defend"] or group.begins_with("skill"):
+				var cost:int=battle.Skills.DATA[entries[group]][0] if group.begins_with("skill") else 1
+				button.text+="  "+str(cost)
+			if group=="defend":button.tooltip_text=actions.defend
+			if group=="basic":button.tooltip_text=prefs.t("选择攻击目标，或直接点击敌人。","Choose a target or click an enemy.")
 		if group == combat_category:
 			button.add_theme_stylebox_override("normal",button.get_theme_stylebox("pressed"))
 		if group.begins_with("skill"):
@@ -811,6 +881,12 @@ func show_combat_actions(actions: Dictionary) -> void:
 		if group.begins_with("skill"):
 			var data: Array = battle.Skills.DATA[entries[group]]
 			button.tooltip_text = "%d 点 · %s" % [data[0],data[2]]
+	if compact:
+		var stop:=button_line(prefs.t("收手","End turn"),act.bind("end_turn"),bar)
+		stop.custom_minimum_size=Vector2(97,44)
+		stop.tooltip_text=actions.end_turn
+		stop.add_theme_color_override("font_color",Color("#9cdecf"))
+		return
 	var targets := HFlowContainer.new()
 	box.add_child(targets)
 	for action in selections.get(combat_category,[]):

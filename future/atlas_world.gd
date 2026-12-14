@@ -62,6 +62,7 @@ var yaw:=0.
 var orbit:=0.
 var panorama:=false
 var overview:=0.
+var glass
 var clock:=0.
 var tracking:Vector2
 var motes:Array[Sprite3D]=[]
@@ -122,7 +123,9 @@ func _ready()->void:
 			scenery[map_id]=[]
 			for part in stage.get_children():
 				if part is MeshInstance3D:scenery[map_id].append([part.name,part.mesh,part.material_override])
-	paint.shader=load("res://future/necropolis_light.gdshader") if yard and not yard.inside else preload("res://future/field.gdshader")
+	if yard:
+		paint.shader=preload("res://future/ember_room.gdshader") if yard.inside else preload("res://future/necropolis_light.gdshader")
+	else:paint.shader=preload("res://future/field.gdshader")
 	paint.set_shader_parameter("reveal",true)
 	paint.set_shader_parameter("day",place==Places.SOLAR)
 	paint.set_shader_parameter("floor_surface",place!=Places.SOLAR)
@@ -216,6 +219,10 @@ func _ready()->void:
 			var w:=figure(ghost(),.71,false)
 			w.position=Vector3(x,0,4.-motes.size()*4.1)
 			motes.append(w)
+	if yard and not yard.inside:preload("res://future/moonlight.gd").install(self)
+	if yard:
+		glass=preload("res://future/vigil_glass.gd").new()
+		glass.mount(self)
 	resized.connect(resize_world)
 	resize_world()
 	update_camera(0.)
@@ -268,16 +275,16 @@ func update_camera(delta:float)->void:
 	overview=lerpf(overview,1. if panorama else 0.,1.-exp(-delta*8.))
 	tracking=tracking.lerp(at,1.-exp(-delta*12.))
 	var solar:=place==Places.SOLAR
-	var angle:=deg_to_rad(lerpf(10.5 if solar else (30. if yard else 26.),54.,overview))
-	var distance:=lerpf((15.1 if solar else 13.15)/zoom,69. if yard and not yard.inside else 35.5,overview)
+	var angle:=deg_to_rad(lerpf(10.5 if solar else (30. if yard and yard.inside else (23.5 if yard else 26.)),54.,overview))
+	var distance:=lerpf((15.1 if solar else (14.1 if yard and not yard.inside else 13.15))/zoom,69. if yard and not yard.inside else 35.5,overview)
 	if yard and not yard.inside and not survey:
 		# The rose window is high above the doorway. Raise the same camera on
 		# its approach, keeping feet and the entire walk target in frame.
 		var vista:float=(1.-smoothstep(3.,10.,absf(tracking.x)))*smoothstep(1.,7.,-tracking.y)*(1.-smoothstep(1.05,1.46,zoom))
 		if locked and yard.active=="digger":vista=0.
 		chapel_frame=lerpf(chapel_frame,vista,1.-exp(-delta*3.5))
-		angle-=deg_to_rad(12.)*chapel_frame
-		distance+=3.08*chapel_frame
+		angle-=deg_to_rad(5.5)*chapel_frame
+		distance+=2.13*chapel_frame
 	var tilt:=Vector3(0.,sin(angle),cos(angle)).rotated(Vector3.UP,orbit)
 	var ahead:=Vector3.FORWARD.rotated(Vector3.UP,orbit)
 	var focus:=Vector3(tracking.x,2.60 if solar else 1.74,tracking.y)+ahead*(1.76 if solar else 1.84)
@@ -292,6 +299,7 @@ func update_camera(delta:float)->void:
 	paint.set_shader_parameter("pin",cam.unproject_position(center)/Vector2(port.size))
 	paint.set_shader_parameter("eye",(cam.global_position-center).dot(cam.global_basis.z))
 	paint.set_shader_parameter("sun_time",clock)
+	if glass:glass.frame(self)
 	for j in motes.size():
 		var s:=motes[j]
 		if yard:
@@ -317,7 +325,7 @@ func marker(id:String)->Vector2:
 
 func _draw()->void:
 	if not is_node_ready():return
-	draw_texture_rect(port.get_texture(),Rect2(Vector2.ZERO,size),false)
+	if not glass:draw_texture_rect(port.get_texture(),Rect2(Vector2.ZERO,size),false)
 	if not path.is_empty():
 		var p:=pin_of(path[-1],.1)
 		draw_arc(p,8.,0.,TAU,20,Color("fff4b6"),2.)

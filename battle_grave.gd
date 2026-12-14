@@ -8,7 +8,7 @@ const Mason=preload("res://paper_kiln.gd")
 const Weather=preload("res://night_weather.gd")
 const World=preload("res://paper_world.gd")
 const OUTSIDE=preload("res://future/necropolis_light.gdshader")
-const INSIDE=preload("res://future/field.gdshader")
+const INSIDE=preload("res://future/ember_room.gdshader")
 static var parts:={}
 var wash:=ShaderMaterial.new()
 
@@ -32,12 +32,42 @@ func _init(inside:bool,kind:String)->void:
 		m.flush(self,"Landmark")
 		parts[key]=World.remember(self,first)
 	wash.shader=INSIDE if inside else OUTSIDE
+	if inside:wash.set_shader_parameter("table_scale",s)
 	wash.set_shader_parameter("floor_surface",true)
 	wash.set_shader_parameter("eye",29.4)
 	wash.set_shader_parameter("pawn",Vector3(-2.85,0,2.)*s)
 	wash.set_shader_parameter("aspect",2.37)
 	wash.set_shader_parameter("reveal",false)
 	get_node("Landmark").material_override=wash
+	if not table:
+		var veil:=MeshInstance3D.new()
+		var canvas:=QuadMesh.new()
+		canvas.size=Vector2(2.,2.)
+		veil.mesh=canvas
+		veil.name="FocusPlane"
+		veil.custom_aabb=AABB(Vector3(-64,-64,-64),Vector3.ONE*128.)
+		veil.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var lens:=ShaderMaterial.new()
+		lens.shader=preload("res://future/court_lens.gdshader")
+		lens.render_priority=-110
+		lens.set_shader_parameter("inside",inside)
+		veil.material_override=lens
+		add_child(veil)
+		if not inside:
+			var lights:=MeshInstance3D.new()
+			lights.name="ChancelGlow"
+			lights.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			lights.mesh=preload("res://future/moonlight.gd").haloes([
+				Vector4(-.53,2.13,-3.75,1.68),Vector4(-.53,.67,-3.71,1.62),
+				Vector4(-4.91,1.62,-1.18,1.45),Vector4(5.71,1.62,-1.18,1.45),
+				Vector4(-4.29,1.84,-1.45,1.68),Vector4(-3.54,.64,-1.37,.96),
+				Vector4(-5.04,.64,-1.37,.96)])
+			var amber:=ShaderMaterial.new()
+			amber.shader=preload("res://future/votive_glow.gdshader")
+			amber.render_priority=-34
+			lights.material_override=amber
+			lights.extra_cull_margin=2.
+			add_child(lights)
 
 func _process(_dt:float)->void:
 	wash.set_shader_parameter("sun_time",Time.get_ticks_msec()*.001)

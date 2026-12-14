@@ -13,6 +13,9 @@ var help: Label
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_PAUSABLE
 	# Intentionally skip Main.new_run() and both of its on-disk pawn ledgers.
+	default_dock=dock.get_theme_stylebox("panel")
+	add_child(note)
+	note.hide()
 	add_child(score)
 	notes.item_rect_changed.connect(dock.queue_redraw)
 	draw_screen()
@@ -32,6 +35,14 @@ func new_run() -> void:
 
 func return_to_menu() -> void:
 	return_requested.emit()
+
+# The legacy fixture has no live inventory/pause layer. Its host owns
+# navigation and pause state and renders its own diagnostics.
+func restore_field()->void:
+	note.hide()
+
+func roaming()->bool:
+	return false
 
 func draw_screen() -> void:
 	current_map = null

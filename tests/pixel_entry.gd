@@ -49,7 +49,7 @@ func panels() -> void:
 		check(view.targets.has(id) and is_instance_valid(atlas_button(ui.panels.content,id)),"navigable target "+str(id))
 	press_key(KEY_ESCAPE)
 	await process_frame
-	check(not paused and ui.panels.page=="" and view.can_process() and ui.dock.visible,"restore movement and dock")
+	check(not paused and ui.panels.page=="" and view.can_process() and not ui.dock.visible and ui.note.visible,"restore unobstructed exploration")
 	view.move(Vector2.UP,1./30.,true)
 	check(view.at!=start,"movement resumes after drawers")
 
@@ -59,11 +59,11 @@ func walk(id: String, drawer := false) -> bool:
 	var where: String = ui.atlas_key
 	var history: int = ui.game.history.size()
 	var target: Vector2 = map.targets[id]
-	if drawer:
-		press_key(KEY_M)
-		await process_frame
-	var b := atlas_button(ui.panels.content if drawer else ui.box,id)
-	if not check(is_instance_valid(b),"missing destination button "+id): return false
+	if not check(not ui.dock.visible and ui.box.get_child_count()==0,"no field buttons"):return false
+	press_key(KEY_M)
+	await process_frame
+	var b := atlas_button(ui.panels.content,id)
+	if not check(is_instance_valid(b),"missing map destination "+id): return false
 	if id == "fork_out" and drawer:
 		var mini = ui.panels.content.find_child("AtlasDiagram",true,false)
 		var click := InputEventMouseButton.new()
