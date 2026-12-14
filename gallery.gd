@@ -43,6 +43,7 @@ static func item(item_name: String) -> Texture2D:
 	return texture(GOODS[item_name])
 
 static func actor(id: String) -> Texture2D:
+	if id=="watchman": return texture("watchman")
 	if FINAL.has(id): return texture(FINAL[id])
 	var key: String = {"toll":"guard","bell_warden":"boss","dealer":"dealer_actor","pawn":"pawn_actor","defendant":"patient"}.get(id,id)
 	for names in CAST.values():

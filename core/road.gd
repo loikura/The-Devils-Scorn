@@ -7,7 +7,7 @@ const Trail = preload("res://core/trail.gd")
 const STOPS := Trail.STOPS
 var trail:
 	get: return Trail.for_region(chapter)
-const NAMES := {"cabinet":"失物橱窗","watch":"遗落的怀表","ash":"灰里的指印","imp":"无心小鬼","toll":"截票差役","bell_warden":"驿道收钟人","post":"渡鸦邮局","court":"昨日法庭","grave":"预葬墓园 · 拓印台","dealer":"奸商摊位","pawn":"当铺","cache":"遗落的行囊","cart":"熄火的蒸汽列车","gate":"无声岗哨","inn":"驿站","altar":"岔路祭坛","boss":"终点门楼"}
+const NAMES := {"watchman":"守夜人","cabinet":"失物橱窗","watch":"遗落的怀表","ash":"灰里的指印","imp":"无心小鬼","toll":"截票差役","bell_warden":"驿道收钟人","post":"渡鸦邮局","court":"昨日法庭","grave":"预葬墓园 · 拓印台","dealer":"奸商摊位","pawn":"当铺","cache":"遗落的行囊","cart":"熄火的蒸汽列车","gate":"无声岗哨","inn":"驿站","altar":"岔路祭坛","boss":"终点门楼"}
 const KEY := "侧门铜钥匙"
 const TIP := "情报·岗哨交班暗号"
 const MANUAL := "职业骗子手册"
@@ -40,7 +40,7 @@ var has_cache := true
 var rare_branch := ""
 var has_inn := false
 var rested := false
-const PRIDE := {"court":80,"bell_warden":65,"toll":40,"imp":0,"pawn":40,"dealer":70,"cart":50, "gate":75, "boss":25}
+const PRIDE := {"watchman":45,"court":80,"bell_warden":65,"toll":40,"imp":0,"pawn":40,"dealer":70,"cart":50, "gate":75, "boss":25}
 var patience := {}
 var assaulted := {}
 var npc := ""

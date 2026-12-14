@@ -38,6 +38,11 @@ start "" "%~dp0Story.exe" --main-pack "%~dp0Story.pck"
 "@
     $launcher = $launcher.Replace("`r`n","`n").Replace("`n","`r`n")
     [IO.File]::WriteAllText((Join-Path $stage 'Play.cmd'), ($launcher + "`r`n"), [Text.Encoding]::ASCII)
+    # Escape non-ASCII in this script so it can also be built by Windows PowerShell 5.1.
+    $reviewName = (-join [char[]](0x573A,0x666F,0x9A8C,0x6536)) + '.cmd'
+    $review = $launcher.Replace('%~dp0Profile','%~dp0ReviewProfile') + " -- --review`r`n"
+    [IO.File]::WriteAllText((Join-Path $stage $reviewName), $review, [Text.Encoding]::ASCII)
+    Copy-Item -LiteralPath (Join-Path $project 'VESPER.md') -Destination (Join-Path $stage 'Readme.md')
     foreach ($seed in @(4064,4065,4066)) {
         $seedLauncher = $launcher + " -- --journey-seed=$seed`r`n"
         [IO.File]::WriteAllText((Join-Path $stage "Play-$seed.cmd"), $seedLauncher, [Text.Encoding]::ASCII)
@@ -51,7 +56,7 @@ start "" "%~dp0Story.exe" --main-pack "%~dp0Story.pck"
 } finally {
     if (-not $OutputFolder) {
     # Only remove the files created above, and only from our fresh temporary directory.
-    foreach ($name in @('Story.exe','Story.pck','Godot-Licenses.txt','Play.cmd','Play-4064.cmd','Play-4065.cmd','Play-4066.cmd')) {
+    foreach ($name in @('Story.exe','Story.pck','Godot-Licenses.txt','Play.cmd','Play-4064.cmd','Play-4065.cmd','Play-4066.cmd','Readme.md',$reviewName)) {
         $path = Join-Path $stage $name
         if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path }
     }

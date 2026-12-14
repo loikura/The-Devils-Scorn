@@ -3,7 +3,7 @@ extends RefCounted
 const BLOCKERS := ["gate","toll","bell_warden","boss"]
 const BONUS_PER_THOUSAND := {"imp":1,"gate":20,"toll":70}
 const PREMIUM := ["愚者的盾牌","送葬钩","错印勘误章"]
-const ENEMIES := {"imp":["无心小鬼","stone",12],"toll":["截票差役","hammer",32],"bell_warden":["驿道收钟人","bell",44]}
+const ENEMIES := {"watchman":["守夜人","bell",30],"imp":["无心小鬼","stone",12],"toll":["截票差役","hammer",32],"bell_warden":["驿道收钟人","bell",44]}
 var lots := {"imp":["纸","笔","干粮"],"gate":["干粮","备用止血包"],"toll":["铁扣腕带","备用止血包"]}
 var imp_dead := false
 var shared_bread := false

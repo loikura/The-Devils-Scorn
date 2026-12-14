@@ -333,6 +333,9 @@ func _finished() -> bool:
 	return true
 
 func _enemy_turn() -> void:
+	if turn=="boss" and creature == "watchman":
+		preload("res://core/fourth_knock.gd").take_turn(self)
+		return
 	if turn=="boss" and finale!="":
 		Finale.take_turn(self)
 		return

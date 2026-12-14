@@ -1,6 +1,8 @@
 extends RefCounted
 ## One seeded run. The UI submits only actions returned by options().
-enum Stage { GATE, ALTAR, BOSS, SELECT_FIGHTER, SUCCESSION, END, TABLE, BATTLE, WAYPOINT, ROAD, CART, ORIGIN, SPOILS, PURCHASE, SHOP, VERDICT, LETTER, CREATURE, FORK, CHAPTER_CHOICE, CABINET }
+enum Stage { GATE, ALTAR, BOSS, SELECT_FIGHTER, SUCCESSION, END, TABLE, BATTLE, WAYPOINT, ROAD, CART, ORIGIN, SPOILS, PURCHASE, SHOP, VERDICT, LETTER, CREATURE, FORK, CHAPTER_CHOICE, CABINET, CHAPEL }
+const Chapel := preload("res://core/fourth_knock.gd")
+var chapel: Chapel
 const Curses = preload("res://core/curses.gd")
 const Finale = preload("res://core/final_gate.gd")
 const ForkMap = preload("res://core/fork_map.gd")
@@ -58,7 +60,7 @@ const Chapters = preload("res://core/chapters.gd")
 var chapters: Chapters
 var undo_point := {}
 const REPLAY_VERSION := 13
-const STORY_VERSION := 16
+const STORY_VERSION := 17
 # Interim tuning for the existing death/loot prototype until a damage rule is chosen.
 const ITEM_BREAK_PERCENT := 30
 
@@ -134,12 +136,16 @@ func has_finale() -> bool:
 
 func final_gate() -> Dictionary:
 	if stage!=Stage.BOSS or not has_finale() or all_dead_before_gate(): return {}
-	return Finale.story(road.finale)
+	var scene := Finale.story(road.finale)
+	if road.finale == Finale.BORROWER and members.values().any(func(p): return Chapel.CLUE in p.items):
+		scene.line = "他认出了你袖中的请柬。「禾生等来的就是你？」\n" + str(scene.line)
+	return scene
 
 func kill_targets() -> Array:
 	if chapters and road:
 		var targets := ["cart","gate","imp","toll"] + road.shops
 		if road.finale == "": targets.append("bell_warden")
+		if chapel: targets.append(Chapel.NPC)
 		if road.visible_on_map("court"): targets.append_array(["court","defendant"])
 		return targets
 	if road and rules_version >= 12 and modern_run():
@@ -161,6 +167,8 @@ func forced_fight() -> String:
 	return str({Stage.CART:"cart_fight",Stage.GATE:"gate_battle",Stage.SHOP:"shop_fight",Stage.BOSS:"battle"}.get(stage,""))
 
 func verdict_options() -> Dictionary:
+	if verdict_target == Chapel.NPC:
+		return {"execute":"处决守夜人","mercy":"放他走"}
 	if verdict_target == "imp":
 		var bag: Array = road.creatures.lots.imp
 		return {"mercy":"拿走%s，让它回去" % bag.front() if not bag.is_empty() else "让空手的小鬼回去","execute":"杀死小鬼，取走全部余物"}
@@ -173,6 +181,9 @@ func verdict_options() -> Dictionary:
 func resolve_verdict(action: String) -> void:
 	var place := verdict_target
 	if road.creatures: road.creatures.resolve(place,false)
+	if place == Chapel.NPC:
+		chapel.settle_verdict(self,action)
+		return
 	if action == "execute":
 		record_kill(place)
 		if place == "boss" and mirror_verdict:
@@ -266,6 +277,10 @@ func can_choose(action: String) -> bool:
 	if action.begins_with("revise:") or action.begins_with("wear:") or action.begins_with("remove:"):
 		var args := action.split(":")
 		return can_equip() and args.size() >= 3 and action in Characters.equipment_actions(members,args[1])
+	if action == "enter_chapel": return stage == Stage.ROAD and chapel != null and road.chapter == "预葬墓园"
+	if stage == Stage.CHAPEL:
+		if action.begins_with("see:"): return chapel.available(self,action.trim_prefix("see:"))
+		return chapel.choices(self).has(action)
 	if stage == Stage.SHOP: return market.choices(self).has(action)
 	if stage == Stage.PURCHASE: return purchase_options().has(action)
 	if stage == Stage.SPOILS: return prize_options().has(action)
@@ -321,6 +336,11 @@ func options() -> Dictionary:
 		var roles := {}
 		for id in Characters.ORIGINS: roles["origin:" + id] = Characters.ORIGINS[id][0]
 		return roles
+	if stage == Stage.CHAPEL: return chapel.choices(self)
+	if stage == Stage.ROAD and chapel:
+		var route := road.choices(self)
+		route.enter_chapel = "守夜礼拜堂"
+		return route
 	if stage == Stage.SHOP: return market.choices(self)
 	if stage == Stage.PURCHASE: return purchase_options()
 	if stage == Stage.SPOILS: return prize_options()
@@ -443,6 +463,7 @@ func begin_chapter(region: String) -> void:
 	market = Market.new()
 	road = Road.new()
 	road.chapter = region
+	chapel = Chapel.new() if rules_version >= 17 and region == "预葬墓园" else null
 	road.finale = Chapters.FINALS.get(region,"")
 	road.market = market
 	if rules_version >= 15:
@@ -600,6 +621,15 @@ func _choose(action: String) -> bool:
 			var changed_id: String = action.split(":")[1]
 			battle.weapons[changed_id] = Characters.weapon(members[changed_id])
 		history.append(action)
+		return true
+	if action == "enter_chapel" or stage == Stage.CHAPEL:
+		if not can_choose(action): return false
+		history.append(action)
+		if action == "enter_chapel":
+			blood_lock = false
+			stage = Stage.CHAPEL
+		else:
+			chapel.act(self,action)
 		return true
 	if stage == Stage.SHOP:
 		if not can_choose(action): return false
@@ -760,7 +790,7 @@ func give_gift(id: String, item: String) -> void:
 		members[id].items.append(item)
 
 func can_equip() -> bool:
-	return not origin_id.is_empty() and (stage in [Stage.ROAD,Stage.FORK,Stage.GATE,Stage.CART,Stage.ALTAR,Stage.BOSS] or (stage == Stage.BATTLE and battle.phase == Battle.Phase.SETUP))
+	return not origin_id.is_empty() and (stage in [Stage.ROAD,Stage.FORK,Stage.GATE,Stage.CART,Stage.ALTAR,Stage.BOSS] or (stage == Stage.CHAPEL and chapel.topic.is_empty()) or (stage == Stage.BATTLE and battle.phase == Battle.Phase.SETUP))
 
 func receive(id: String, things: Array) -> void:
 	members[id].items.append_array(things)
@@ -795,7 +825,7 @@ func start_purchases(npc_id: String) -> void:
 	if modern_run():
 		road.obligations_paid.clear()
 		blood_lock = false
-		if npc_id in KILLABLE_ROAD or npc_id in ["boss","court","toll"]:
+		if npc_id in KILLABLE_ROAD or npc_id in ["boss","court","toll",Chapel.NPC]:
 			if killed.size() + (chapters.prior_kills if chapters else 0) > BLOOD_THRESHOLD and not hostile.has(npc_id):
 				hostile[npc_id] = rng.randi_range(1,100) <= BLOOD_FORCE_PERCENT
 			blood_lock = hostile.get(npc_id,false)
@@ -972,6 +1002,9 @@ func settle_wager() -> void:
 			members[wager_actor].burdens.erase("致命赌约")
 		events.append("恶魔交出礼物，烧掉了你的赌约。")
 		stage = Stage.BOSS
+	elif wager_target == Chapel.WAGER:
+		chapel.settle_wager(self)
+		stage = Stage.CHAPEL
 	elif wager_target == "cart_prize":
 		if table.won:
 			prize_actor = wager_actor
@@ -1089,8 +1122,9 @@ func settle_battle() -> void:
 	battle = null
 	if outcome == "escape" and road and road.creatures:
 		clear_passage(contact)
+		if contact == Chapel.NPC: chapel.retreat(self)
 		if leader_fell:
-			resume_stage = Stage.ROAD
+			resume_stage = stage
 			stage = Stage.SUCCESSION
 		else:
 			receive(leader,salvage)
@@ -1102,7 +1136,7 @@ func settle_battle() -> void:
 			pride_reward(id)
 	if outcome == "defeat":
 		salvage.clear()
-		finish("全队在路上阵亡。" if at_cart or at_gate else "全队在首领战中阵亡。")
+		finish("钟声落尽，全队在守夜礼拜堂阵亡。" if contact == Chapel.NPC else ("全队在路上阵亡。" if at_cart or at_gate else "全队在首领战中阵亡。"))
 		return
 	if modern_run() and outcome == "victory" and not at_cart:
 		verdict_target = encounter if encounter != "" else "court" if at_court else (shop if shop != "" else ("gate" if at_gate else "boss"))

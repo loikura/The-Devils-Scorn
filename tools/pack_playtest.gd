@@ -12,7 +12,7 @@ func _initialize() -> void:
 		return
 	# Exploration uses the small paper actors. The combat stage also needs
 	# the full-size cast and six followers, but not the old backdrop paintings.
-	var files := PackedStringArray(["project.godot","assets/title/zack.png","assets/title/title-brush.ttf","assets/title/OFL.txt"])
+	var files := PackedStringArray(["project.godot","assets/title/vespers.png","assets/night/watchman.png","assets/title/title-brush.ttf","assets/title/OFL.txt"])
 	for key in preload("res://night_score.gd").TRACK.values():
 		files.append("assets/sound/"+key+".wav")
 	var small_art: Array = preload("res://gallery.gd").GOODS.values()

@@ -3,7 +3,7 @@ extends Control
 const JOURNEY := preload("res://Main.tscn")
 const Panels := preload("res://game_panels.gd")
 const Mark := preload("res://title_mark.gd")
-const PORTRAIT := "res://assets/title/zack.png"
+const PORTRAIT := "res://assets/title/vespers.png"
 const LETTERING := "res://assets/title/title-brush.ttf"
 
 var panels
@@ -11,7 +11,17 @@ var choosing := false
 var storm: Tween
 var brush := FontFile.new()
 
+func open_review() -> void:
+	var directory: Control = load("res://review.gd").new()
+	get_tree().root.add_child(directory)
+	get_tree().current_scene = directory
+	queue_free()
+
 func _ready() -> void:
+	if "--review" in OS.get_cmdline_user_args():
+		hide()
+		open_review.call_deferred()
+		return
 	var illustration := Image.new()
 	var portrait := PORTRAIT
 	if illustration.load_png_from_buffer(FileAccess.get_file_as_bytes(portrait)) == OK:
@@ -44,7 +54,9 @@ func _ready() -> void:
 	storm = create_tween().set_loops()
 	storm.tween_interval(1.15)
 	storm.tween_method(set_light, 0.0, 1.0, 0.19).set_trans(Tween.TRANS_SINE)
-	storm.tween_interval(0.16)
+	storm.tween_interval(0.09)
+	storm.tween_method(set_light, 1.0, 0.43, 0.09)
+	storm.tween_method(set_light, 0.43, 1.0, 0.11)
 	storm.tween_method(set_light, 1.0, 0.0, 0.93).set_trans(Tween.TRANS_SINE)
 	storm.tween_interval(5.4)
 
